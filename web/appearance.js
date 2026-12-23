@@ -75,7 +75,13 @@ function applyAppearance(value){
   const initial=storeInitial(pref.name);
   document.querySelectorAll('[data-store-name]').forEach(el=>{el.textContent=pref.name;el.title=pref.name});
   document.querySelectorAll('[data-store-initial]').forEach(el=>el.textContent=initial);
-  document.title=pref.name+' — Inventory Management';
+  if (currentAccount) {
+    const company=document.querySelector('#accountButton [data-store-name]');
+    if(company){company.textContent=companyName();company.title=companyName()}
+    const mark=document.querySelector('#accountButton .logo');
+    if(mark)mark.textContent=accountInitials(companyName());
+  }
+  document.title=companyTitle(pref.name)+' — Inventory Management';
 }
 
 function appearancePage(){
@@ -163,7 +169,7 @@ document.addEventListener('click',e=>{
     form.querySelector('#storeHex').value=button.dataset.preset;
     appearanceDraft(form);
   }else if(button.id==='appearanceReset'){
-    fillAppearance(form,appearanceDefaults);
+    fillAppearance(form,accountAppearance());
   }else if(button.id==='appearanceCancel'){
     fillAppearance(form,getAppearance(data.appearance));
   }
@@ -178,5 +184,5 @@ document.addEventListener('submit',e=>{
   try{storeWorkspace(next)}catch{toast('Could not save settings. Check browser storage and retry.');return}
   data=next;
   fillAppearance(e.target,pref);
-  toast(cloud.enabled?'Settings saved in this browser. Syncing to the workspace…':'Settings saved in this browser only.');
+  toast(cloud.enabled?'Syncing settings to the workspace…':'Settings saved in this browser only.');
 });

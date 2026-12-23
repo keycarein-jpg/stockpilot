@@ -131,3 +131,38 @@ footer{overflow-wrap:anywhere}
 [data-mode=dark] #toast{background:#e3ebfa;color:#172a47}
 [data-mode=dark] .bulk-segments button.active{background:var(--blue);color:var(--on-accent)}
 
+
+/* Workspace navigation and overview */
+.sp-icon{flex:none;vertical-align:middle;pointer-events:none}
+#nav button{border-radius:10px;transition:background-color .18s,color .18s,box-shadow .18s}
+#nav button.selected{background:var(--nav-active);box-shadow:inset 3px 0 #ffffffbd;color:white}
+#nav button:is(:hover,:focus-visible,:active){background:color-mix(in srgb,var(--nav-active),white 10%);color:white;box-shadow:inset 3px 0 white}
+#nav button .sp-icon{opacity:.86}
+#nav button:is(:hover,.selected,:focus-visible) .sp-icon{opacity:1}
+header .actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+[data-page=dashboard] .panelhead h2 .sp-icon{margin-right:9px;color:var(--action-ink);vertical-align:-3px}
+[data-page=dashboard] .stat{--tone:var(--action-ink);border-radius:16px;background:linear-gradient(120deg,var(--surface) 50%,color-mix(in srgb,var(--tone) 6%,var(--surface)));box-shadow:0 4px 14px #10234208}
+[data-page=dashboard] .stat:nth-child(2){--tone:var(--red)}
+[data-page=dashboard] .stat:nth-child(3){--tone:var(--orange)}
+[data-page=dashboard] .stat:nth-child(4){--tone:#9163da}
+[data-page=dashboard] .stat .symbol{flex:none;width:36px;height:36px;border-radius:11px;color:var(--tone);background:color-mix(in srgb,var(--tone) 11%,var(--surface))}
+[data-page=dashboard] .stat .top{font-size:.875rem;gap:5px}
+[data-page=dashboard] :is(.stat,.panel){transition:transform .22s ease,border-color .2s,box-shadow .22s}
+[data-page=dashboard] :is(.stat,.panel):is(:hover,:focus-within,:active){border-color:color-mix(in srgb,var(--tone,var(--action-ink)) 55%,var(--line));box-shadow:0 9px 24px #12295412}
+[data-page=dashboard] :is(.alertline,.chart-item,tbody tr):hover{background:var(--action-soft)}
+[data-page=dashboard] :is(.actions,.panelhead) button:is(:hover,:focus-visible,:active){box-shadow:0 0 0 3px var(--action-hover)}
+@media(prefers-reduced-motion:no-preference){
+  .sp-icon,.actions button,.panelhead button{transition:transform .2s ease,background-color .2s,box-shadow .2s}
+  #nav button:is(:hover,:focus-visible) .sp-icon{transform:translateX(2px) scale(1.09)}
+  [data-page=dashboard] .stat:hover{transform:translateY(-4px)}
+  [data-page=dashboard] .stat:hover .sp-icon{transform:scale(1.16) rotate(-6deg)}
+  [data-page=dashboard] :is(.actions,.panelhead) button:hover{transform:translateY(-2px)}
+  [data-page=dashboard] .bar{transform-origin:left;animation:stockReveal .55s ease-out}
+}
+@keyframes stockReveal{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(max-width:600px){
+  #nav button{gap:6px;white-space:nowrap;flex:none}
+  [data-page=dashboard] .stat .top{align-items:flex-start;flex-direction:column-reverse}
+  [data-page=dashboard] .stat .symbol{width:30px;height:30px}
+  header .actions button{gap:4px;flex-wrap:wrap}
+}

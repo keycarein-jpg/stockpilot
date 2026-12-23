@@ -41,7 +41,7 @@ let invExpanded=false;
 
 function readInventoryPrefs(){
   let saved;
-  try {saved=JSON.parse(localStorage.getItem('stockpilot-inventory-layout-v1'))} catch {}
+  try {saved=JSON.parse(localStorage.getItem(scopedKey('stockpilot-inventory-layout-v1')))} catch {}
   const keys=saved?.columns;
   // Upgrade the previous default and Show all layouts once, leaving custom choices alone.
   if(Array.isArray(keys)&&!saved.version&&invDefaultColumns.every(id=>id==='color'||keys.includes(id))&&!keys.includes('color'))keys.push('color');
@@ -53,7 +53,7 @@ function readInventoryPrefs(){
 }
 const invPrefs=readInventoryPrefs();
 function saveInventoryPrefs(){
-  try {localStorage.setItem('stockpilot-inventory-layout-v1',JSON.stringify({...invPrefs,version:2}))}
+  try {localStorage.setItem(scopedKey('stockpilot-inventory-layout-v1'),JSON.stringify({...invPrefs,version:2}))}
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
@@ -92,7 +92,7 @@ function inventoryRows(){
     if(view==='alerts'&&status(p)==='in')return false;
     if(f.status&&status(p)!==f.status)return false;
     if(f.eligible&&eligible(p)!==(f.eligible==='yes'))return false;
-    if(f.brand&&p.brand!==f.brand||f.channel&&p.channel!==f.channel||f.sku&&p.sku!==f.sku)return false;
+    if(f.brand&&brandKey(p.brand)!==brandKey(f.brand)||f.channel&&p.channel!==f.channel||f.sku&&p.sku!==f.sku)return false;
     if(f.category&&(p.category||'')!==(f.category===':none'?'':f.category))return false;
     if(f.color&&(p.color||'')!==(f.color===':none'?'':f.color))return false;
     if(f.location&&warehouseStock(p,f.location)<=0)return false;
@@ -170,6 +170,7 @@ function invSelect(key,label,options,empty){
   return `<select aria-label="${label}" data-inv-filter="${key}" id="inv-${key}">${invOptions([['',empty],...options],value)}</select>`;
 }
 function invChoices(key){
+  if(key==='brand')return brandSummary().map(b=>b.name).sort(invCollator.compare).map(v=>[v,v]);
   return [...new Set(data.products.map(p=>p[key]).filter(Boolean))].sort(invCollator.compare).map(v=>[v,v]);
 }
 function invSortChoices(){
@@ -212,8 +213,10 @@ function invAdvanced(){
   </div>`;
 }
 function invCount(rows){
+  const units=rows.reduce((sum,p)=>sum+p.stock,0);
   const total=view==='alerts'?data.products.filter(p=>status(p)!=='in').length:data.products.length;
-  return (rows.length===total?'':fmt(rows.length)+' of ')+fmt(total)+(total===1?' product':' products');
+  return (rows.length===total?'':fmt(rows.length)+' of ')+fmt(total)+(total===1?' product':' products')+
+    ' · '+fmt(units)+(units===1?' unit':' units');
 }
 function invActive(){
   return Object.keys(invDefaults).filter(k=>invFilters[k]!==''&&!['search','status','brand','sort'].includes(k));
@@ -329,4 +332,79 @@ document.addEventListener('change',e=>{
     saveInventoryPrefs();
     refreshInventory(true);
   }else invOnFilter(e);
+});
+
+// Group spelling variants without rewriting product names or the brand stored on a SKU.
+function brandName(value){
+  return String(value||'').trim().replace(/\s+/gu,' ') || 'Unassigned';
+}
+function brandKey(value){
+  return brandName(value).normalize('NFKC').toLowerCase();
+}
+function brandSummary(products=data.products){
+  const groups=new Map();
+  for(const p of products){
+    const key=brandKey(p.brand);
+    if(!groups.has(key))groups.set(key,{name:brandName(p.brand),skus:0,stock:0,low:0,out:0});
+    const item=groups.get(key),state=status(p);
+    item.skus++;
+    item.stock+=p.stock;
+    if(state==='low'||state==='out')item[state]++;
+  }
+  return [...groups.values()].sort((a,b)=>b.stock-a.stock||invCollator.compare(a.name,b.name));
+}
+function brandSheet(){
+  return [['Company','Brand','SKUs','Available units','Low stock SKUs','Out of stock SKUs'],
+    ...brandSummary().map(b=>[companyName(),b.name,b.skus,b.stock,b.low,b.out])];
+}
+function suggestionList(){
+  return '<datalist id="brandNames">'+invChoices('brand').map(([name])=>'<option value="'+esc(name)+'"></option>').join('')+'</datalist>';
+}
+function brandDashboard(){
+  const rows=brandSummary();
+  if(!rows.length) return `<section class="panel brand-empty">
+    <h2>Start your inventory for ${esc(companyName())}</h2>
+    <p>Enter a brand when you add products, or import a file with a Brand column. Your stock totals will appear here.</p>
+    <button type="button" class="secondary" data-act="template">Download CSV template</button>
+  </section>`;
+  const max=Math.max(1,rows[0].stock);
+  return `<section class="panel by-brand" aria-labelledby="brand-title">
+    <div class="panelhead">
+      <h2 id="brand-title">Stock by brand</h2>
+      <button class="inv-link" type="button" data-brand-download>Export summary</button>
+    </div>
+    <div class="brand-scroll">
+      <table aria-label="Stock by brand">
+        <thead><tr><th scope="col">Brand</th><th scope="col">SKUs</th><th scope="col">Available units</th><th scope="col">Low stock</th><th scope="col">Out of stock</th></tr></thead>
+        <tbody>${rows.map(b=>`<tr>
+          <th scope="row"><button class="brand-link" data-brand-open="${esc(b.name)}" aria-label="View ${esc(b.name)} products">${esc(b.name)}</button></th>
+          <td data-label="SKUs">${fmt(b.skus)}</td>
+          <td data-label="Available units"><div class="brand-qty"><span aria-hidden="true"><i style="width:${100*b.stock/max}%"></i></span><strong>${fmt(b.stock)}</strong></div></td>
+          <td data-label="Low stock">${brandAlertLink(b,'low')}</td>
+          <td data-label="Out of stock">${brandAlertLink(b,'out')}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+  </section>`;
+}
+function brandAlertLink(b,kind){
+  const label=kind==='low'?'low-stock':'out-of-stock';
+  return b[kind]?`<button data-brand-open="${esc(b.name)}" data-stock-kind="${kind}" class="brand-alert ${kind==='low'?'orange':'red'}" aria-label="View ${fmt(b[kind])} ${label} ${esc(b.name)} ${b[kind]===1?'SKU':'SKUs'}">${fmt(b[kind])}</button>`:'<span class="zero-alert">0</span>';
+}
+function openBrandInventory(name,kind){
+  stopCamera();
+  view=kind?'alerts':'inventory';
+  query='';
+  resetInventory(kind||'all');
+  invFilters.brand=name;
+  render();
+  document.querySelector('#inv-brand')?.focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+document.addEventListener('click',e=>{
+  const row=e.target.closest('[data-brand-open]');
+  if(row)openBrandInventory(row.dataset.brandOpen,row.dataset.stockKind);
+  if(e.target.closest('[data-brand-download]')){
+    downloadWorkbook(accountFile('stockpilot-brands.xlsx'),{'Stock by brand':brandSheet()});
+  }
 });

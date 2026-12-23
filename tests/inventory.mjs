@@ -5,11 +5,11 @@ import vm from 'node:vm';
 
 const stub = { addEventListener() {}, querySelectorAll: () => [] };
 const context = vm.createContext({
-  document: { ...stub, documentElement:{dataset:{},style:{setProperty(){}}}, querySelector: () => ({ ...stub, setAttribute(){} }) }, window: stub,
+  document: { ...stub, documentElement:{dataset:{},style:{setProperty(){}}}, querySelector: () => ({ ...stub, setAttribute(){} }) }, window: stub, URLSearchParams,location:{search:''},
   localStorage: { getItem: () => null, setItem: () => assert.fail('Unexpected storage write') }
 });
 const run = code => vm.runInContext(code, context);
-for (const file of ['features', 'cloud', 'business', 'bulk', 'inventory', 'appearance', 'app']) {
+for (const file of ['features', 'accounts', 'cloud', 'business', 'bulk', 'inventory', 'appearance', 'app']) {
   vm.runInContext(readFileSync('web/' + file + '.js', 'utf8'), context, { filename: file + '.js' });
   if (file === 'cloud') run('initializeCloud = () => {}');
 }
@@ -147,3 +147,39 @@ assert.equal(run("data.products[1].color"),'Midnight Blue');
 assert.equal(run('data.products[0].stock'),1234);
 assert.equal(run('data.moves.length'),0);
 console.log('CSV, Excel data and saved layouts passed');
+
+// An existing multi-brand company should work without splitting the stored records.
+run(`
+  data=normalizeWorkspace({products:[
+    fixture('C1','Camera 1',12,2,25,{brand:'Stellar Drive'}),
+    fixture('C2','Camera 2',0,1,25,{brand:'STELLAR  DRIVE'}),
+    fixture('K1','Cover 1',2,1,30,{brand:'Covers & <keys>'}),
+    fixture('U1','Other',1,1,10,{brand:''})
+  ],moves:[]});
+  view='inventory';
+  resetInventory();
+`);
+const beforeGroups = run('JSON.stringify(data)');
+assert.deepEqual(JSON.parse(run('JSON.stringify(brandSheet().slice(1))')),[
+  ['Main account','Stellar Drive',2,12,0,1],
+  ['Main account','Covers & <keys>',1,2,1,0],
+  ['Main account','Unassigned',1,1,1,0]
+]);
+check({brand:'Stellar Drive'},'C1C2');
+assert.match(run('invCount(inventoryRows())'), /12 units/);
+check({brand:'stellar drive',status:'out'},'C2');
+check({brand:'Unassigned'},'U1');
+check({brand:'Covers & <keys>',status:'low'},'K1');
+assert.match(run('brandDashboard()'), /Covers &amp; &lt;keys&gt;/);
+assert.equal(run('JSON.stringify(data)'),beforeGroups);
+run("exportInventory()");
+assert.equal(run("sheets['Stock by brand'][1][3]"),12);
+context.confirm = msg => {
+  assert.match(msg,/Main account/);
+  assert.match(msg,/Existing SKUs to update · 1/);
+  assert.match(msg,/Brand changes · 1/);
+  return false;
+};
+run("importText('SKU,Brand,Stock\\nC1,New,32',true)");
+assert.equal(run('JSON.stringify(data)'),beforeGroups);
+console.log('Brand summary, filters, Excel rows, original inventory and cancelled imports passed');

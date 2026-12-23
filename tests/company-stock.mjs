@@ -1,0 +1,132 @@
+// Run after node scripts/build.mjs. Exercise the bundled client and Worker together.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import vm from 'node:vm';
+import worker from '../dist/server/index.js';
+
+const sqlite = new DatabaseSync(':memory:');
+for (const file of readdirSync('dist/drizzle').filter(f => f.endsWith('.sql')).sort()) {
+  sqlite.exec(readFileSync('dist/drizzle/' + file, 'utf8'));
+}
+const DB = {
+  prepare(sql) {
+    const stmt = sqlite.prepare(sql);
+    return { bind: (...args) => ({
+      first: () => stmt.get(...args),
+      all: () => ({ results: stmt.all(...args) }),
+      run: () => ({ meta: stmt.run(...args) })
+    }) };
+  }
+};
+const origin = 'https://local.test';
+const fetch = (path, options = {}) => worker.fetch(new Request(new URL(path, origin), {
+  ...options, headers: { ...options.headers, 'oai-authenticated-user-id': 'stock-test' }
+}), { DB });
+const html = await (await fetch('/')).text();
+const scripts = [];
+for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) {
+  scripts.push(new vm.Script(await (await fetch(src)).text(), { filename: src }));
+}
+
+// Each page has its own JS state. All open pages share the same browser storage.
+const cache = new Map();
+async function openCompany(id) {
+  const element = { style: {}, addEventListener() {}, setAttribute() {}, showModal() {}, querySelectorAll: () => [] };
+  const elements = new Map();
+  const document = {
+    ...element, documentElement: { dataset: {}, style: { setProperty() {} } },
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, { ...element, style: {} });
+      return elements.get(selector);
+    }
+  };
+  const context = vm.createContext({
+    document, window: {}, setTimeout() {}, clearTimeout() {}, confirm: () => true,
+    location: new URL('/?account=' + id, origin), history: { replaceState() {} },
+    localStorage: { getItem: k => cache.get(k) ?? null, setItem: (k, v) => cache.set(k, v) },
+    structuredClone, crypto, fetch, URL, URLSearchParams, console
+  });
+  for (const script of scripts) await script.runInContext(context);
+  const read = expression => vm.runInContext(expression, context);
+  assert.ok(read('cloud.ready && cloud.enabled'), 'Cloud did not load for ' + id);
+  assert.equal(read('currentAccount.id'), id);
+  return {
+    app: context,
+    name: read('currentAccount.name'),
+    importCSV: text => document.querySelector('#file').onchange({
+      target: { files: [new File([text], 'stock.csv', { type: 'text/csv' })] }
+    }),
+    snapshot: () => structuredClone(read('data')),
+    submit: fields => read('submit')(new Map(Object.entries(fields))),
+    async saved() {
+      await read('cloud.inFlight');
+      assert.ok(read('!cloud.blocked && !cloud.pending && !cloud.writing'), 'Unsynced ' + id);
+    }
+  };
+}
+
+const sku = 'SAME-SKU';
+const inventory = qty => `SKU,Stock,Name\n${sku},${qty},Test item`;
+const main = await openCompany('shared');
+await main.importCSV(inventory(31));
+await main.saved();
+const original = main.snapshot();
+assert.deepEqual(original.products.map(p => [p.sku, p.stock]), [[sku, 31]]);
+
+const companies = [
+  { id: 'keyzone', opening: 18, shipped: 5, returned: 2 },
+  { id: 'stellar-drive', opening: 23, shipped: 7, returned: 1 }
+];
+for (const company of companies) company.page = await openCompany(company.id);
+for (const company of companies) {
+  const { id, opening, shipped, returned, page } = company;
+  const { app, snapshot, submit, saved } = page;
+  assert.equal(snapshot().products.length, 0);
+  await page.importCSV(inventory(opening));
+  await saved();
+  assert.equal(snapshot().products[0].stock, opening);
+  assert.equal(snapshot().products[0].brand, page.name);
+
+  app.contactModal();
+  submit({ name: id + ' customer', type: 'Customer', phone: '', email: '', address: '', gstin: '' });
+  await saved();
+  app.orderModal('sales');
+  submit({
+    contact: snapshot().contacts[0].id, warehouse: 'main', date: '2026-12-23',
+    item_1: sku, qty_1: String(shipped), price_1: '20', reference: id, notes: ''
+  });
+  await saved();
+  assert.equal(snapshot().products[0].stock, opening, 'Creating an order must not issue stock');
+  const [order] = snapshot().orders;
+  company.orderId = order.id;
+  const line = order.lines[0].id;
+  for (const [isReturn, qty] of [[false, shipped], [true, returned]]) {
+    app.fulfillModal(snapshot().orders[0], isReturn);
+    submit({ ['loc_' + line]: 'wh:main', ['q_' + line]: String(qty), ref: id });
+    await saved();
+    assert.equal(snapshot().products[0].stock, opening - shipped + (isReturn ? returned : 0));
+  }
+}
+
+// Reload without cached records to verify what survived in the database.
+cache.clear();
+for (const { id, opening, shipped, returned, orderId } of companies) {
+  const { products, orders, moves, contacts } = (await openCompany(id)).snapshot();
+  const balance = opening - shipped + returned;
+  assert.equal(products.length, 1);
+  assert.equal(products[0].sku, sku);
+  assert.equal(products[0].stock, balance);
+  assert.equal(products[0].warehouseStock.main, balance);
+  assert.deepEqual(contacts.map(c => c.name), [id + ' customer']);
+  assert.deepEqual(orders.map(o => o.id), [orderId]);
+  assert.equal(orders[0].lines[0].fulfilled, shipped);
+  assert.equal(orders[0].lines[0].returned, returned);
+  assert.deepEqual(moves.map(m => [m.type, m.delta]), [
+    ['Import', opening], ['Stock out', -shipped], ['Customer return', returned]
+  ]);
+  assert.ok(moves.slice(1).every(m => m.batchId === orderId && m.reference === id));
+}
+assert.deepEqual((await openCompany('shared')).snapshot(), original);
+sqlite.close();
+console.log('Same-SKU imports, sales, returns, movement histories and original company isolation passed');

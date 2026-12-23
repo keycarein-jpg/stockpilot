@@ -1,22 +1,95 @@
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const LIMIT=1600000,IMAGE_LIMIT=5*1024*1024;
-async function readState(db){return db.prepare("SELECT revision,payload,updated_at FROM inventory_workspace WHERE id='shared'").first()}
 function validWorkspace(x){
  if(!x||!Array.isArray(x.products)||!Array.isArray(x.moves)||!Array.isArray(x.warehouses)||!Array.isArray(x.contacts)||!Array.isArray(x.orders)||!Array.isArray(x.transfers))return false;
  let skus=new Set(),wh=new Set(x.warehouses.map(w=>w.id));if(!wh.has('main'))return false;
  for(let p of x.products){if(!p||typeof p.sku!=='string'||!p.sku||skus.has(p.sku)||!Number.isSafeInteger(p.stock)||p.stock<0||!Array.isArray(p.lots)||!p.warehouseStock)return false;skus.add(p.sku);let entries=Object.entries(p.warehouseStock);if(entries.some(([id,n])=>!wh.has(id)||!Number.isSafeInteger(n)||n<0)||entries.reduce((a,[,n])=>a+n,0)!==p.stock)return false;for(let id of wh){let lots=p.lots.filter(l=>l.warehouseId===id);if(lots.some(l=>!Number.isSafeInteger(l.qty)||l.qty<0)||lots.reduce((a,l)=>a+l.qty,0)>(p.warehouseStock[id]||0))return false}if(p.lots.some(l=>!wh.has(l.warehouseId)))return false}
  return true;
 }
+
+const defaults = [
+  {id:'shared', name:'Main account'},
+  {id:'keyzone', name:'Keyzone'},
+  {id:'stellar-drive', name:'Stellar Drive'}
+];
+
+async function accountList(db, user) {
+  const rows = await db.prepare(
+    'SELECT id,name FROM inventory_accounts WHERE owner_id=? ORDER BY name_key'
+  ).bind(user).all();
+  return [...defaults, ...rows.results];
+}
+
+async function createAccount(request, db, user) {
+  const input = await request.json().catch(() => null);
+  const name = typeof input?.name === 'string'
+    ? input.name.normalize('NFKC').trim().replace(/\s+/gu,' ') : '';
+  if (!name || name.length > 60 || /[\p{Cc}\p{Cf}]/u.test(name) || !/[\p{L}\p{N}]/u.test(name)) {
+    return json({error:'Enter a company or brand name of 1 to 60 characters.'},400);
+  }
+  const nameKey = name.toLowerCase();
+  const duplicate = () => json({error:'A company with this name already exists.'},409);
+  if (defaults.some(a => a.name.toLowerCase()===nameKey)) return duplicate();
+  const id = crypto.randomUUID();
+  const result = await db.prepare(
+    'INSERT OR IGNORE INTO inventory_accounts (owner_id,id,name,name_key) VALUES (?,?,?,?)'
+  ).bind(user,id,name,nameKey).run();
+  return result.meta.changes ? json({account:{id,name}},201) : duplicate();
+}
+
+// The original row and file paths are retained for older clients and backups.
+// Brand workspaces use the authenticated Site identity, never a supplied owner.
+function workspaceId(user,id) {
+  return id==='shared' ? 'shared' : 'brand:'+encodeURIComponent(user)+':'+id;
+}
+async function saveWorkspace(request,db,user,account) {
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length>LIMIT) {
+    return json({error:'Workspace record limit reached. Export a backup before continuing.'},413);
+  }
+  let body;
+  try {body=JSON.parse(text)} catch {return json({error:'Invalid record format'},400)}
+  const {revision,data,account:id='shared'}=body||{};
+  if (id!==account || !Number.isSafeInteger(revision) || revision<0 || !validWorkspace(data)) {
+    return json({error:'Invalid workspace or records'},400);
+  }
+  const key=workspaceId(user,id),payload=JSON.stringify(data),now=new Date().toISOString();
+  const result = revision===0
+    ? await db.prepare('INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by) VALUES (?,1,?,?,?)').bind(key,payload,now,user).run()
+    : await db.prepare('UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=? WHERE id=? AND revision=?').bind(payload,now,user,key,revision).run();
+  if(!result.meta.changes) return json({error:'Another browser updated stock. Download your local backup before reloading cloud data.',conflict:true},409);
+  return json({revision:revision+1,updatedAt:now});
+}
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
  if(!path.startsWith('/api/')){let file=path==='/'?'/index.html':path,asset=ASSETS[file];if(!asset)return new Response('Not found',{status:404});return new Response(asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}})}
  const user=request.headers.get('oai-authenticated-user-id');if(!user)return json({error:'Sign in to access the inventory workspace.'},401);
  if(!['GET','HEAD'].includes(request.method)){let origin=request.headers.get('Origin');if(origin&&origin!==url.origin)return json({error:'Invalid origin'},403);if(request.headers.get('X-StockPilot')!=='1')return json({error:'Invalid request'},403)}
+
  try{
- if(path==='/api/workspace'&&request.method==='GET'){const row=await readState(env.DB);return json({revision:row?.revision||0,data:row?JSON.parse(row.payload):null,updatedAt:row?.updated_at||null})}
- if(path==='/api/workspace'&&request.method==='PUT'){const text=await request.text();if(new TextEncoder().encode(text).length>LIMIT)return json({error:'Workspace record limit reached; export a backup before continuing.'},413);let {revision,data}=JSON.parse(text);if(!Number.isSafeInteger(revision)||revision<0||!validWorkspace(data))return json({error:'Invalid workspace records'},400);let payload=JSON.stringify(data),now=new Date().toISOString(),result;if(revision===0)result=await env.DB.prepare("INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by) VALUES ('shared',1,?,?,?)").bind(payload,now,user).run();else result=await env.DB.prepare("UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=? WHERE id='shared' AND revision=?").bind(payload,now,user,revision).run();if(!result.meta.changes)return json({error:'Another browser updated stock. Download the local backup and reload cloud data before editing.',conflict:true},409);return json({revision:revision+1,updatedAt:now})}
- if(path==='/api/images'&&request.method==='POST'){let type=request.headers.get('Content-Type')?.split(';')[0];if(!['image/jpeg','image/png','image/webp'].includes(type))return json({error:'Upload JPG, PNG or WEBP only.'},400);let bytes=await request.arrayBuffer();if(bytes.byteLength>IMAGE_LIMIT||bytes.byteLength<10)return json({error:'Image must be under 5 MB.'},400);let b=new Uint8Array(bytes),valid=type==='image/png'?b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71:type==='image/jpeg'?b[0]===255&&b[1]===216:b[0]===82&&b[1]===73&&b[2]===70&&b[3]===70&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;if(!valid)return json({error:'Invalid image file.'},400);let id=crypto.randomUUID();await env.BUCKET.put('products/'+id,bytes,{httpMetadata:{contentType:type}});return json({url:'/api/images/'+id})}
- if(path.startsWith('/api/images/')&&request.method==='GET'){let id=path.split('/').at(-1);if(!/^[a-f0-9-]{36}$/.test(id))return json({error:'Invalid image'},400);let obj=await env.BUCKET.get('products/'+id);if(!obj)return json({error:'Image not found'},404);return new Response(obj.body,{headers:{'Content-Type':obj.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff'}})}
+   if (path==='/api/accounts') {
+     if (request.method==='POST') return await createAccount(request,env.DB,user);
+     if (request.method==='GET') return json({accounts:await accountList(env.DB,user)});
+     return json({error:'Method not allowed'},405);
+   }
+   const id = url.searchParams.get('account') ?? 'shared';
+   if (url.searchParams.getAll('account').length>1) return json({error:'Choose one account.'},400);
+   const key=workspaceId(user,id);
+   if (path==='/api/workspace' && request.method==='GET') {
+     const accounts=await accountList(env.DB,user);
+     if (!accounts.some(a=>a.id===id)) return json({error:'Account not found'},404);
+     const row=await env.DB.prepare('SELECT revision,payload,updated_at FROM inventory_workspace WHERE id=?').bind(key).first();
+     return json({account:id,accounts,cacheScope:encodeURIComponent(user),revision:row?.revision||0,
+       data:row?JSON.parse(row.payload):null,updatedAt:row?.updated_at||null});
+   }
+   if (!defaults.some(a=>a.id===id) && !await env.DB.prepare(
+     'SELECT id FROM inventory_accounts WHERE owner_id=? AND id=?'
+   ).bind(user,id).first()) return json({error:'Account not found'},404);
+   if (path==='/api/workspace' && request.method==='PUT') return await saveWorkspace(request,env.DB,user,id);
+   const prefix=id==='shared'?'products/':'products/'+key+'/';
+   const suffix=id==='shared'?'':'?account='+encodeURIComponent(id);
+ if(path==='/api/images'&&request.method==='POST'){let type=request.headers.get('Content-Type')?.split(';')[0];if(!['image/jpeg','image/png','image/webp'].includes(type))return json({error:'Upload JPG, PNG or WEBP only.'},400);let bytes=await request.arrayBuffer();if(bytes.byteLength>IMAGE_LIMIT||bytes.byteLength<10)return json({error:'Image must be under 5 MB.'},400);let b=new Uint8Array(bytes),valid=type==='image/png'?b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71:type==='image/jpeg'?b[0]===255&&b[1]===216:b[0]===82&&b[1]===73&&b[2]===70&&b[3]===70&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;if(!valid)return json({error:'Invalid image file.'},400);let id=crypto.randomUUID();await env.BUCKET.put(prefix+id,bytes,{httpMetadata:{contentType:type}});return json({url:'/api/images/'+id+suffix})}
+ if(path.startsWith('/api/images/')&&request.method==='GET'){let id=path.split('/').at(-1);if(!/^[a-f0-9-]{36}$/.test(id))return json({error:'Invalid image'},400);let obj=await env.BUCKET.get(prefix+id);if(!obj)return json({error:'Image not found'},404);return new Response(obj.body,{headers:{'Content-Type':obj.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}
  return json({error:'Not found'},404);
  }catch(e){return json({error:'Cloud request failed. Please retry.'},500)}
 }};
