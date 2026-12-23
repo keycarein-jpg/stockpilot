@@ -243,6 +243,7 @@ function openBulkHub(){
   $('#bulkHub').showModal();
 }
 function bulkHubAction(action){
+  if(action==='variant-template')return downloadWorkbook(accountFile('variation-template.xlsx'),{Variations:[variationHeaders]});
   if(action==='receipt-template')return downloadReceiptTemplate();
   if(action==='products'||action==='selected'){
     const rows=action==='products'?data.products:pickedProducts();
@@ -252,7 +253,7 @@ function bulkHubAction(action){
   $('#bulkHub').close();
   if(action==='receive')receiveProducts();
   if(action==='new')bulkCreateProducts();
-  if(action==='import')$('#file').click();
+  if(action==='import'||action==='variants'){variationUpload=action==='variants';$('#file').click()}
   if(action==='scan')$('#scanBtn').click();
 }
 document.addEventListener('click',e=>{
@@ -260,3 +261,49 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('#bulkHub [data-hub]');
   if(button)bulkHubAction(button.dataset.hub);
 });
+
+let variationUpload=false;
+const variationHeaders=['Parent product','Brand','SKU','Color','Model','Size','Stock','Cost price','Selling price','Barcode','ASIN','Category','Item name'];
+function prepareVariationSheet(headers,source){
+  const idx=(...keys)=>headers.findIndex(k=>keys.includes(k));
+  const parent=idx('parentproduct','parentname','variantfamily','variationgroup','parentproductname','parent','productname');
+  const skuCol=idx(...aliases.sku);
+  if(parent<0||skuCol<0)throw Error('Use the variation template with Parent product and SKU columns.');
+  const existing=new Map(data.products.map(p=>[p.sku,p])),meta=new Map(),rows=[];
+  const used=new Set([...existing.keys(),...barcodeEntries().map(b=>b.code)]);
+  const read=(row,...keys)=>String(row[idx(...keys)]??'').trim();
+  const keys=Object.keys(aliases);
+  for(const [i,row] of source.entries()){
+    const sku=(row[skuCol]||'').trim(),base=(row[parent]||'').trim(),p=existing.get(sku);
+    const fail=msg=>{throw Error('Row '+(i+2)+': '+msg)};
+    if(!sku||!base)fail('Parent product and SKU are required.');
+    if(meta.has(sku))fail('Duplicate SKU '+sku);
+    const brand=read(row,'brand')||p?.brand||accountBrand('Unassigned');
+    const color=read(row,...aliases.color),model=read(row,'model','sizemodel','variantmodel'),size=read(row,'size');
+    if(!color&&!model&&!size)fail('Enter Color, Model or Size for '+sku);
+    const variantModel=[model,size].filter(Boolean).join(' / ');
+    const variantFamily=brand+' · '+base;
+    const custom=read(row,'itemname','variantname','title');
+    const barcode=read(row,...aliases.barcode)||p?.barcode||newWarehouseCode('PR',used);
+    used.add(barcode);
+    const values={brand,sku,barcode,color,name:custom||[base,variantModel,color].filter(Boolean).join(' · '),stock:read(row,...aliases.stock,'qty','openingstock')};
+    meta.set(sku,{variantFamily,variantModel,color,variantAttribute:model?'Model':size?'Size':'Color'});
+    rows.push(keys.map(k=>values[k]??read(row,...aliases[k])));
+  }
+  return {headers:keys.map(norm),rows,meta};
+}
+function validateImportedFamilies(products,meta){
+  const combos=new Map(),codes=new Map(),skus=new Set(products.map(p=>p.sku));
+  for(const item of barcodeEntries(products)){
+    if(meta.has(item.p.sku)&&item.code!==item.p.sku&&skus.has(item.code))throw Error('Barcode matches another SKU: '+item.code);
+    codes.set(item.code,item.p.sku);
+  }
+  for(const p of products){
+    if(meta.has(p.sku)&&codes.has(p.sku)&&codes.get(p.sku)!==p.sku)throw Error('SKU matches another barcode: '+p.sku);
+    if(!p.variantFamily)continue;
+    const key=JSON.stringify([p.variantFamily,p.variantModel||'',p.color||'']).toLowerCase();
+    const other=combos.get(key);
+    if(other&&(meta.has(p.sku)||meta.has(other)))throw Error('Same variation on '+p.sku+' and '+other+'. Check color, model and size.');
+    combos.set(key,p.sku);
+  }
+}

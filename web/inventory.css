@@ -232,3 +232,10 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 .short-family table{min-width:760px}
 @media(prefers-reduced-motion:no-preference){.short-card{transition:box-shadow .18s,border-color .18s,transform .18s}.short-card:hover{transform:translateY(-2px)}}
 @container inventory (max-width:530px){.inv-work .inv-head h2{width:100%}.inv-work .inv-modes button{width:34px}.inv-work .inv-head{gap:6px}}
+.variant-import{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.inv-pagebar,.inv-pagebar label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inv-pagebar{justify-content:flex-end;font-size:.875rem;color:var(--muted);margin:12px 0}
+.inv-pagebar>span{margin-right:auto}
+.inv-pagebar select,.inv-work .inv-pagebar input[type=number]{width:74px;padding:7px;font-variant-numeric:tabular-nums}
+.inv-pagebar button.secondary{font-size:20px;padding:2px 12px}
+.inv-pagebar button:disabled{opacity:.4;cursor:default}

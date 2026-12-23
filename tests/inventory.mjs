@@ -212,3 +212,11 @@ assert.match(run("invPrefs.mode='variants';inventory()"),/2 variants · 20 units
 assert.equal(run("inventoryRows().length"),2);
 assert.equal(run("invFilters.search='Red';inventoryRows().length"),1);
 assert.match(run("invResults(inventoryRows())"),/1 variant · 8 units/);
+run(`resetInventory();view='inventory';invPrefs.mode='table';data.products=Array.from({length:156},(_,i)=>fixture('R'+i,'Row '+i,2,3,99,{brand:i<110?'First':'Second'}))`);
+for(const limit of [25,50,100,150]){
+ const content=run('inventoryPage=1;inventoryLimit='+limit+';pagedInventory(inventoryRows())');
+ assert.equal((content.match(/data-pick-sku=/g)||[]).length,limit);
+}
+assert.equal((run('inventoryPage=2;pagedInventory(inventoryRows())').match(/data-pick-sku=/g)||[]).length,6);
+assert.equal(run("inventoryLimit=25;invFilters.brand='First';selectMatching();picked.size"),110);
+assert.equal(run("picked.has('R110')"),false);

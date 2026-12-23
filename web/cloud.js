@@ -99,6 +99,7 @@ async function initializeCloud(){
       data=loadRecords({demo:false,products:[],moves:[],appearance:accountAppearance()});
     }
     Object.assign(invPrefs,readInventoryPrefs());
+    if(typeof pageSize==="function")inventoryLimit=pageSize();
     cloud.ready=true;
     cloudStatus('Cloud connected');
     render();

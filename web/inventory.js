@@ -57,6 +57,7 @@ function saveInventoryPrefs(){
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
+  inventoryPage=1;
   picking=false; picked.clear(); activeGroup='';
   Object.assign(invFilters,invDefaults);
   if(statusFilter==='eligible')invFilters.eligible='yes';
@@ -273,7 +274,7 @@ function inventory(){
     ${invAdvanced()}
     <div id="inv-chips">${invChips()}</div>
     <div id="pick-bar">${pickToolbar(rows)}</div>
-    <div id="inv-results">${invResults(rows)}</div>
+    <div id="inv-results">${pagedInventory(rows)}</div>
   </section>`;
 }
 function refreshInventory(keepRow=false){
@@ -286,7 +287,8 @@ function refreshInventory(keepRow=false){
   updatePickBar(rows);
   const oldTable=results.querySelector('.tablewrap');
   const left=oldTable?.scrollLeft||0,top=keepRow?oldTable?.scrollTop||0:0;
-  results.innerHTML=invResults(rows);
+  if(!keepRow)inventoryPage=1;
+  results.innerHTML=pagedInventory(rows);
   const newTable=results.querySelector('.tablewrap');
   if(newTable){newTable.scrollLeft=left;newTable.scrollTop=top}
 }
@@ -436,7 +438,8 @@ function pickToolbar(rows){
   return `<div class="pick-tools">
     <button class="secondary" data-pick-action="toggle" aria-pressed="${picking}">${picking?'Done':'Select products'}</button>
     ${groups.length?`<select aria-label="Product group" id="pick-group"><option value="">All groups</option>${invOptions(groups.map(g=>[g,g]),activeGroup)}</select>`:''}
-    ${picking?`<label><input type="checkbox" id="pick-all" ${rows.length&&shown===rows.length?'checked':''} ${rows.length?'':'disabled'}> Select all (${rows.length})</label>
+    <button class="secondary" data-pick-action="all" title="Select matching products across all pages" ${rows.length?'':'disabled'}>Select all (${fmt(rows.length)})</button>
+    ${picking?`
     <strong aria-live="polite">${count} selected${count>shown?' · '+(count-shown)+' hidden by filters':''}</strong>
     <button class="inv-link" data-pick-action="clear" ${disabled}>Clear</button>
     <div class="actions"><button class="secondary" data-pick-action="group" ${disabled}>＋ Create / add to group</button>
@@ -448,8 +451,6 @@ function pickToolbar(rows){
 function updatePickBar(rows=inventoryRows()){
   const bar=$('#pick-bar');if(!bar)return;
   bar.innerHTML=pickToolbar(rows);
-  const all=$('#pick-all');
-  if(all)all.indeterminate=!all.checked&&rows.some(p=>picked.has(p.sku));
 }
 function selectedSheet(products){
   return [[...fields.map(f=>f[1]),'Groups','Boxed stock','Loose stock','Status'],
@@ -492,16 +493,13 @@ function deletePicked(products){
 document.addEventListener('change',e=>{
   const el=e.target;
   if(el.id==='pick-group'){activeGroup=el.value;refreshInventory();return}
-  if(el.id==='pick-all'){
-    for(const p of inventoryRows())el.checked?picked.add(p.sku):picked.delete(p.sku);
-    refreshInventory(true);return;
-  }
   const sku=el.dataset.pickSku;
   if(sku!==undefined){picking=true;el.checked?picked.add(sku):picked.delete(sku);updatePickBar()}
 });
 document.addEventListener('click',e=>{
   const action=e.target.closest('[data-pick-action]')?.dataset.pickAction;
   if(!action)return;
+  if(action==='all'){selectMatching();refreshInventory(true);return}
   if(action==='toggle'||action==='clear'){
     if(action==='toggle')picking=!picking;
     picked.clear();refreshInventory(true);return;
@@ -721,3 +719,47 @@ function familyView(rows){
   if(!groups.size)return '<div class="empty">No matching variations. Use Add product with variations to create a family.</div>';
   return [...groups].map(([family,list])=>`<details class="short-family" open><summary>${esc(family)} <span>${list.length} ${list.length===1?'variant':'variants'} · ${fmt(list.reduce((n,p)=>n+p.stock,0))} units</span></summary>${compactList(list,true)}</details>`).join('');
 }
+
+let inventoryPage=1;
+const pageSizes=[25,50,100,150];
+function pageSize(){
+  try{return pageSizes.find(n=>n===Number(localStorage.getItem(scopedKey('stockpilot-page-size'))))||25}catch{return 25}
+}
+let inventoryLimit=pageSize();
+function selectMatching(){
+  picking=true;
+  for(const p of inventoryRows())picked.add(p.sku);
+}
+function pagedInventory(rows){
+  if(view!=='inventory'||!rows.length)return invResults(rows);
+  const pages=Math.ceil(rows.length/inventoryLimit);
+  inventoryPage=Math.min(Math.max(1,inventoryPage),pages);
+  const start=(inventoryPage-1)*inventoryLimit,end=Math.min(rows.length,start+inventoryLimit);
+  const nav=`<div class="inv-pagebar">
+    <label>Per page <select data-page-limit>${pageSizes.map(n=>'<option '+(n===inventoryLimit?'selected':'')+'>'+n+'</option>').join('')}</select></label>
+    <span aria-live="polite">${fmt(start+1)}–${fmt(end)} of ${fmt(rows.length)}</span>
+    <button class="secondary" data-page-step="-1" aria-label="Previous page" ${inventoryPage===1?'disabled':''}>‹</button>
+    <label>Page <input type="number" min="1" max="${pages}" value="${inventoryPage}" data-page-jump> of ${fmt(pages)}</label>
+    <button class="secondary" data-page-step="1" aria-label="Next page" ${inventoryPage===pages?'disabled':''}>›</button></div>`;
+  return nav+(invPrefs.mode==='variants'&&pages>1?'<p class="note">Family totals reflect the variants on this page.</p>':'')+invResults(rows.slice(start,end))+(pages>1?nav:'');
+}
+function moveInventoryPage(page){
+  inventoryPage=Number.isInteger(page)?page:1;
+  refreshInventory(true);
+  const results=$('#inv-results');
+  const wrap=results.querySelector('.tablewrap');
+  if(wrap)wrap.scrollTop=0;
+  if(results.getBoundingClientRect().top<0)results.scrollIntoView({block:'start'});
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-page-step]');
+  if(b)moveInventoryPage(inventoryPage+Number(b.dataset.pageStep));
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.hasAttribute('data-page-limit')&&pageSizes.includes(Number(el.value))){
+    inventoryLimit=Number(el.value);
+    try{localStorage.setItem(scopedKey('stockpilot-page-size'),String(inventoryLimit))}catch{}
+    moveInventoryPage(1);
+  }else if(el.hasAttribute('data-page-jump'))moveInventoryPage(Number(el.value));
+});
