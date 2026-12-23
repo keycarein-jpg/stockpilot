@@ -134,7 +134,7 @@ function receiveProducts(mode=''){
     <div class="fields"><label class="field">Warehouse<select name="dest">${warehouseOptions()}</select></label>
     <label class="field">Reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
     <p><button type="button" class="secondary" id="receiptTemplate">Download CSV template</button></p>
-    <label class="field">Upload CSV or TSV<input id="receiptFile" type="file" accept=".csv,.tsv,.txt"></label>
+    <label class="field">Upload Excel, CSV or TSV<input id="receiptFile" type="file" accept=".xlsx,.csv,.tsv,.txt"></label>
     <label class="field">SKU · Product name · Qty · Brand · Color · Barcode · Category · ASIN
     <textarea class="bulk-paste" name="receiptRows" rows="5" placeholder="SKU-01,Black cover,15&#10;SKU-02,,20"></textarea></label>
     <div id="receiptReview" aria-live="polite"></div>`,fd=>{
@@ -166,7 +166,7 @@ function receiveProducts(mode=''){
   if(selling())save.textContent='Review sales order';
   $('#dlg').addEventListener('close',()=>{stopCamera();save.disabled=false},{once:true});
   for(const n of ['receiptRows','dest','receipt'])form.elements[n].oninput=preview;
-  file.onchange=async()=>{const f=file.files[0];if(!f)return;if(form.elements.receiptRows.value.trim()&&!confirm('Replace current rows with the selected file?')){file.value='';return}save.disabled=true;try{const text=await f.text();if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch{review.textContent='Could not read file. Paste the rows instead.'}};
+  file.onchange=async()=>{const f=file.files[0];if(!f)return;if(form.elements.receiptRows.value.trim()&&!confirm('Replace current rows with the selected file?')){file.value='';return}save.disabled=true;try{const text=await uploadRows(f);if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch(err){review.textContent=err.message}};
   $('#receiptTemplate').onclick=downloadReceiptTemplate;
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-receive]'))receiveProducts()});
@@ -238,7 +238,7 @@ function downloadReceiptTemplate(){
 }
 function openBulkHub(){
   const count=pickedProducts().length;
-  $('#hubCount').textContent=fmt(data.products.length)+' products · '+fmt(count)+' selected. Full workspace includes contacts, orders and stock history.';
+  $('#hubCount').textContent=fmt(data.products.length)+' products · '+fmt(count)+' selected. Full workspace includes expenses, contacts, orders and stock history.';
   $('#bulkHub [data-hub="selected"]').disabled=!count;
   $('#bulkHub').showModal();
 }

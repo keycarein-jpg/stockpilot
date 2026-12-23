@@ -298,3 +298,43 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 .ov-split{gap:10px 15px}
 }
 .ov-tile .sp-icon{margin-right:4px;color:var(--action-ink)}.ov-tile:nth-child(2) .sp-icon{color:var(--orange)}
+
+:root:not([data-page=inventory]) header #addBtn,
+[data-page=expenses] header .actions{display:none}
+.entry-tools,.expense-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;margin-top:14px}
+.entry-tools .inv-link{margin:0!important}
+#singleFields:disabled{display:none}
+#dlg:has(.product-editor) input:focus{outline:2px solid var(--action-ink);outline-offset:1px}
+.rank-low .ov-track i{background:#dc8d26}
+.rank-all .ov-track i{background:linear-gradient(90deg,#338bab,#21ae8c)}
+.ov-wrap .ov-location span{overflow-wrap:anywhere;min-width:0}
+.ov-wrap .ov-location b{white-space:nowrap}
+.ov-wrap .ov-location{font-size:.9rem}
+.ov-wrap .ov-pair small{color:var(--muted)}
+.expenses{container-type:inline-size}
+.expense-tools{justify-content:flex-start;align-items:end;margin:0 0 18px}
+.expense-tools label{display:grid;gap:5px;color:var(--muted);font-weight:600;font-size:.86rem}
+.expense-tools select{min-width:150px}
+.expense-tools .primary{margin-left:auto}
+.expense-summary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;margin-bottom:18px}
+.expense-summary .panel{margin:0;min-width:0}
+.expense-summary h2{margin-bottom:16px}
+.expense-total{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:24px;border-radius:16px;background:linear-gradient(120deg,#14243f,#204e60);color:#dae6f5;overflow-wrap:anywhere}
+.expense-total strong{font-size:clamp(1.6rem,4cqw,2.6rem);color:white;letter-spacing:-.035em}
+.expense-total small{border-top:1px solid #ffffff38;padding-top:12px;margin-top:10px}
+.expenses td:nth-child(2){white-space:normal;min-width:155px;max-width:340px;overflow-wrap:anywhere}
+.expenses td small{display:block;white-space:pre-wrap;color:var(--muted)}
+.expenses td:nth-child(5),.expenses th:nth-child(5){text-align:right;font-variant-numeric:tabular-nums}
+.expenses table{min-width:740px}
+@container (max-width:660px){
+  .expense-summary{grid-template-columns:1fr}
+  .expense-tools>*{flex:1 1 140px;min-width:0}
+  .expense-tools select{min-width:0;width:100%}
+}
+#saveNext{display:none}
+#dlg:has(#variantSwitch:not(:checked)) #saveNext{display:inline-flex}
+#dlg:has(#variantSwitch) .modalactions{flex-wrap:wrap}
+#dlg:has(#variantSwitch) #save{order:2}
+#dlg:has(#save:disabled) #saveNext{pointer-events:none;opacity:.5}
+.product-editor .entry-tools .note{margin:0}
+#dlg:has(#expenseError) textarea{font:inherit;padding:10px;border-radius:9px;background:var(--surface);border:1px solid var(--control-line);color:var(--ink);resize:vertical}

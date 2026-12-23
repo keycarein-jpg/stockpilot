@@ -195,3 +195,8 @@ assert.equal(run("orderSummary('purchase').value"),180);
 assert.equal(run("orderSummary('sales',1,new Date(2026,11,23)).count"),0);
 assert.match(run("dashboard()"),/Warehouse stock/);
 assert.doesNotMatch(run("data=normalizeWorkspace({products:[],moves:[]});dashboard()"),/NaN|Infinity/);
+Object.assign(context,{TextDecoder,TextEncoder,Blob,DecompressionStream});
+const parts=await run("excelPartReader(workbook({Inventory:[['SKU','Stock'],['TEST',12]]}))");
+assert.match(await parts('xl/worksheets/sheet1.xml'),/TEST/);
+assert.equal(await parts('xl/sharedStrings.xml'),'');
+assert.equal(await run("uploadRows({name:'stock.csv',text:async()=> 'SKU,Stock'})"),'SKU,Stock');

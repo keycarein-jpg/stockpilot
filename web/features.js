@@ -51,3 +51,72 @@ function workbook(sheets){
  return xlsxZip(files)
 }
 function downloadWorkbook(name,sheets){const a=document.createElement('a'),url=URL.createObjectURL(workbook(sheets));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+
+// Read values from the first worksheet. No macro or formula evaluation.
+async function excelPartReader(file){
+  if(file.size>20*1024*1024)throw Error('Excel file exceeds 20 MB. Split the file or use CSV.');
+  const buffer=await file.arrayBuffer(),view=new DataView(buffer),text=new TextDecoder();
+  const u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true);
+  let end=buffer.byteLength-22;
+  while(end>=0&&end>buffer.byteLength-65600&&u32(end)!==0x06054b50)end--;
+  if(end<0||u32(end)!==0x06054b50)throw Error('Use an unencrypted .xlsx workbook or CSV.');
+  let pos=u32(end+16);
+  const entries=new Map();
+  for(let n=0;n<u16(end+10);n++){
+    if(u32(pos)!==0x02014b50)throw Error('Invalid Excel directory.');
+    const len=u16(pos+28),path=text.decode(new Uint8Array(buffer,pos+46,len));
+    entries.set(path,{method:u16(pos+10),size:u32(pos+20),offset:u32(pos+42)});
+    pos+=46+len+u16(pos+30)+u16(pos+32);
+  }
+  let budget=24*1024*1024;
+  return async path=>{
+    const part=entries.get(path);if(!part)return '';
+    const {method,size,offset}=part;
+    const start=offset+30+u16(offset+26)+u16(offset+28);
+    if(![0,8].includes(method))throw Error('Unsupported workbook compression. Use CSV.');
+    let stream=new Blob([new Uint8Array(buffer,start,size)]).stream();
+    if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader=stream.getReader(),chunks=[];
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      budget-=value.byteLength;
+      if(budget<0){await reader.cancel();throw Error('Workbook too large. Split the file or use CSV.')}
+      chunks.push(value);
+    }
+    return new Blob(chunks).text();
+  };
+}
+async function uploadRows(file){
+  if(!/\.xlsx$/i.test(file.name))return file.text();
+  const read=await excelPartReader(file);
+  function xml(raw){
+    if(!raw||/<!DOCTYPE/i.test(raw))throw Error('Invalid workbook. Export the first sheet as CSV.');
+    const doc=new DOMParser().parseFromString(raw,'application/xml');
+    if(doc.querySelector('parsererror'))throw Error('Invalid Excel sheet.');
+    return doc;
+  }
+  const sheet=xml(await read('xl/workbook.xml')).querySelector('sheet');
+  const id=sheet?.getAttribute('r:id');
+  const link=[...xml(await read('xl/_rels/workbook.xml.rels')).querySelectorAll('Relationship')].find(el=>el.getAttribute('Id')===id);
+  const target=link?.getAttribute('Target')||'';
+  const path=target.startsWith('/')?target.slice(1):'xl/'+target;
+  if(!path.startsWith('xl/worksheets/'))throw Error('Place inventory on the first worksheet.');
+  const rich=el=>[...el.querySelectorAll('t')].map(t=>t.textContent).join('');
+  const strings=await read('xl/sharedStrings.xml');
+  const shared=strings?[...xml(strings).querySelectorAll('si')].map(rich):[];
+  const rows=[];
+  for(const row of xml(await read(path)).querySelectorAll('sheetData row')){
+    const values=[];
+    for(const cell of row.querySelectorAll('c')){
+      const col=cell.getAttribute('r')?.match(/^[A-Z]+/)?.[0];
+      const index=col?[...col].reduce((n,ch)=>26*n+ch.charCodeAt(0)-64,0)-1:values.length;
+      const type=cell.getAttribute('t'),v=cell.querySelector('v')?.textContent;
+      if(index>255&&v===undefined)continue;
+      if(index>255||type==='e'||(cell.querySelector('f')&&v===undefined))throw Error('Check columns and formula results on the first sheet.');
+      values[index]=type==='inlineStr'?rich(cell):type==='s'?shared[Number(v)]:v||'';
+    }
+    if(values.some(v=>v?.trim()))rows.push(Array.from(values,v=>v||''));
+  }
+  if(rows.length<2)throw Error('Add headers and at least one item on the first worksheet.');
+  return csv(rows[0],rows.slice(1));
+}

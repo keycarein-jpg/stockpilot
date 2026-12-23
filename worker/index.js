@@ -2,6 +2,19 @@ const json=(value,status=200)=>new Response(JSON.stringify(value),{status,header
 const LIMIT=1600000,IMAGE_LIMIT=5*1024*1024;
 function validWorkspace(x){
  if(!x||!Array.isArray(x.products)||!Array.isArray(x.moves)||!Array.isArray(x.warehouses)||!Array.isArray(x.contacts)||!Array.isArray(x.orders)||!Array.isArray(x.transfers))return false;
+ if(x.expenses!==undefined){
+   if(!Array.isArray(x.expenses))return false;
+   const ids=new Set();let sum=0;
+   for(const e of x.expenses){
+     if(!e||typeof e.id!=='string'||!e.id||ids.has(e.id)||typeof e.name!=='string'||!e.name.trim()||
+        typeof e.notes!=='string'||!Number.isSafeInteger(e.paise)||e.paise<=0||!Number.isSafeInteger(sum+=e.paise)||
+        !['Rent','Salary','Electricity','Marketing','Shipping','Packaging','Office Expenses','Other'].includes(e.category)||
+        !['Cash','UPI','Bank transfer','Credit card','Debit card','Cheque','Other'].includes(e.method)||
+        typeof e.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(e.date)||!Number.isFinite(Date.parse(e.date))||
+        new Date(e.date).toISOString().slice(0,10)!==e.date)return false;
+     ids.add(e.id);
+   }
+ }
  let skus=new Set(),wh=new Set(x.warehouses.map(w=>w.id));if(!wh.has('main'))return false;
  for(let p of x.products){if(!p||typeof p.sku!=='string'||!p.sku||skus.has(p.sku)||!Number.isSafeInteger(p.stock)||p.stock<0||!Array.isArray(p.lots)||!p.warehouseStock)return false;skus.add(p.sku);let entries=Object.entries(p.warehouseStock);if(entries.some(([id,n])=>!wh.has(id)||!Number.isSafeInteger(n)||n<0)||entries.reduce((a,[,n])=>a+n,0)!==p.stock)return false;for(let id of wh){let lots=p.lots.filter(l=>l.warehouseId===id);if(lots.some(l=>!Number.isSafeInteger(l.qty)||l.qty<0)||lots.reduce((a,l)=>a+l.qty,0)>(p.warehouseStock[id]||0))return false}if(p.lots.some(l=>!wh.has(l.warehouseId)))return false}
  return true;

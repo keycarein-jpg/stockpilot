@@ -372,7 +372,7 @@ function brandDashboard(){
   if(!rows.length) return `<section class="panel brand-empty">
     <h2>Start your inventory for ${esc(companyName())}</h2>
     <p>Enter a brand when you add products, or import a file with a Brand column. Your stock totals will appear here.</p>
-    <button type="button" class="secondary" data-act="template">Download CSV template</button>
+    <button type="button" class="secondary" data-act="view" data-val="inventory">Open All inventory</button>
   </section>`;
   const max=Math.max(1,rows[0].stock);
   return `<section class="panel by-brand" aria-labelledby="brand-title">
@@ -559,7 +559,7 @@ function productLayout(a,editing,field){
     <div class="pe-grid pe-main">${block('name brand category')}</div>
     <fieldset id="singleFields">
       <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
-      ${editing?'':'<button type="button" class="inv-link" data-pe="single">Generate SKU</button>'}
+      ${editing?'':'<div class="entry-tools"><button type="button" class="inv-link" data-pe="single">Generate SKU</button><span class="note">Blank SKU and barcode fields are filled automatically.</span></div>'}
     </fieldset>
     ${editing?'':variantPanel()}
     <details class="pe-extra"><summary>Product image</summary>${productImageField(a)}</details>

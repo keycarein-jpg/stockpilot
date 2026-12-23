@@ -2,9 +2,10 @@
 const MAIN='main',whToken=id=>'wh:'+id;
 const whName=id=>data.warehouses.find(w=>w.id===id)?.name||'Unknown location';
 function normalizeWorkspace(d){
+ if(d.expenses!=null&&!Array.isArray(d.expenses))throw Error('Invalid expense records.');
  if(!Array.isArray(d.warehouses)||!d.warehouses.length)d.warehouses=[{id:MAIN,name:'Main Warehouse',code:'MAIN',address:''}];
  if(!d.warehouses.some(w=>w.id===MAIN))d.warehouses.unshift({id:MAIN,name:'Main Warehouse',code:'MAIN',address:''});
- for(let k of ['contacts','orders','transfers'])if(!Array.isArray(d[k]))d[k]=[];
+ for(let k of ['contacts','orders','transfers','expenses'])if(!Array.isArray(d[k]))d[k]=[];
  for(let p of d.products){if(!Array.isArray(p.lots))p.lots=[];if(!p.warehouseStock||typeof p.warehouseStock!=='object')p.warehouseStock={main:p.stock};for(let l of p.lots)if(!l.warehouseId)l.warehouseId=MAIN;
   if(!Number.isFinite(p.costPrice))p.costPrice=0;if(!Number.isFinite(p.salePrice))p.salePrice=0;if(typeof p.image!=='string')p.image='';if(typeof p.category!=='string')p.category='';
   if(typeof p.color!=='string')p.color='';
@@ -18,7 +19,7 @@ const freeAt=(p,id)=>warehouseStock(p,id)-lotAt(p,id);
 function stockLocation(p,token){let l=p.lots.find(l=>l.id===token);let id=l?(l.warehouseId||MAIN):String(token||'').startsWith('wh:')?String(token).slice(3):MAIN;return {l,id,qty:l?l.qty:freeAt(p,id)}}
 function warehouseOptions(selected=MAIN){return data.warehouses.map(w=>'<option value="'+esc(w.id)+'" '+(selected===w.id?'selected':'')+'>'+esc(w.name)+' ('+esc(w.code)+')</option>').join('')}
 function allLocationOptions(p,selected='',wh=null){return data.warehouses.filter(w=>!wh||wh===w.id).map(w=>'<option value="'+esc(whToken(w.id))+'" '+((selected===whToken(w.id)||(!selected&&w.id===MAIN))?'selected':'')+'>'+esc(w.name)+' · loose '+fmt(freeAt(p,w.id))+'</option>'+p.lots.filter(l=>(l.warehouseId||MAIN)===w.id).map(l=>'<option value="'+esc(l.id)+'" '+(selected===l.id?'selected':'')+'>'+esc(w.code+' / '+l.number+' / '+(l.box||'Box'))+' · '+fmt(l.qty)+'</option>').join('')).join('')}
-function checkWorkspace(d){normalizeWorkspace(d);validateAll(d.products);let ids=new Set(d.warehouses.map(w=>w.id));for(let p of d.products){let total=0;for(let [id,n] of Object.entries(p.warehouseStock)){if(!ids.has(id)||!Number.isSafeInteger(n)||n<lotAt(p,id))throw Error('Invalid warehouse stock for '+p.sku);total+=n}if(total!==p.stock||p.lots.some(l=>!ids.has(l.warehouseId)))throw Error('Warehouse balance error for '+p.sku)}return d}
+function checkWorkspace(d){normalizeWorkspace(d);validateExpenses(d.expenses);validateAll(d.products);let ids=new Set(d.warehouses.map(w=>w.id));for(let p of d.products){let total=0;for(let [id,n] of Object.entries(p.warehouseStock)){if(!ids.has(id)||!Number.isSafeInteger(n)||n<lotAt(p,id))throw Error('Invalid warehouse stock for '+p.sku);total+=n}if(total!==p.stock||p.lots.some(l=>!ids.has(l.warehouseId)))throw Error('Warehouse balance error for '+p.sku)}return d}
 function businessTransaction(fn){let old=data,staged=structuredClone(old);try{data=staged;fn(staged);checkWorkspace(staged);storeWorkspace(staged);return staged}catch(e){data=old;throw e}}
 function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function businessHeader(title,body,actions=''){return '<section class="panel"><div class="panelhead"><div><h2>'+title+'</h2><p class="note">'+body+'</p></div><div class="actions">'+actions+'</div></div>'}
@@ -49,7 +50,7 @@ businessTransaction(d=>{if(isNew)d.contacts.push(contact);d.orders.push({id,type
 function orderDetail(o){modal(o.id,'<div class="fields"><div><strong>'+esc(o.contactName)+'</strong><p>'+esc(o.date)+' · '+esc(whName(o.warehouseId))+'</p></div><div><strong>'+money(orderValue(o))+'</strong><p>'+orderStatus(o)+'</p></div></div><div class="tablewrap"><table><thead><tr><th>SKU / Product</th><th>Ordered</th><th>Processed</th><th>Returned</th><th>Rate</th></tr></thead><tbody>'+o.lines.map(l=>'<tr><td>'+esc(l.sku)+'<small>'+esc(l.name)+'</small></td><td>'+l.qty+'</td><td>'+l.fulfilled+'</td><td>'+(l.returned||0)+'</td><td>'+money(l.price)+'</td></tr>').join('')+'</tbody></table></div><p>'+esc(o.notes||'')+'</p><h3>Activity</h3>'+o.events.map(e=>'<p class="note">'+esc(new Date(e.date).toLocaleString('en-IN'))+' · '+esc(e.type)+' · '+fmt(e.qty)+' units</p>').join(''),()=>{},'Close')}
 function fulfillModal(o,isReturn=false){let purchase=o.type==='purchase',kind=isReturn?'Customer return':purchase?'Stock in':'Stock out',list=o.lines.filter(l=>isReturn?l.fulfilled>(l.returned||0):l.qty>l.fulfilled);modal((isReturn?'Return':purchase?'Receive':'Ship')+' '+o.id,'<p>'+esc(o.contactName)+' · '+esc(whName(o.warehouseId))+'</p><div class="tablewrap"><table class="order-line-table"><thead><tr><th>SKU</th><th>Location</th><th>Remaining</th><th>Quantity</th></tr></thead><tbody>'+list.map(l=>{let p=data.products.find(p=>p.sku===l.sku),remaining=isReturn?l.fulfilled-(l.returned||0):l.qty-l.fulfilled;return '<tr><td>'+esc(l.sku)+'</td><td><select name="loc_'+l.id+'">'+(p?allLocationOptions(p,whToken(o.warehouseId),o.warehouseId):'')+'</select></td><td>'+remaining+'</td><td><input type="number" name="q_'+l.id+'" min="0" max="'+remaining+'" step="1" value="0"></td></tr>'}).join('')+'</tbody></table></div><label class="field">Reference<input name="ref" placeholder="Delivery / receipt reference"></label><p class="note">Enter quantities to process. Zero rows are skipped.</p>',fd=>{businessTransaction(d=>{let target=d.orders.find(x=>x.id===o.id),sum=0,reference=fd.get('ref').trim();if(!isReturn&&target.cancelled)throw Error('Order cancelled.');for(let l of target.lines){let qty=Number(fd.get('q_'+l.id)||0),max=isReturn?l.fulfilled-(l.returned||0):l.qty-l.fulfilled;if(!Number.isSafeInteger(qty)||qty<0||qty>max)throw Error('Invalid quantity: '+l.sku);if(!qty)continue;let p=d.products.find(p=>p.sku===l.sku);if(!p)throw Error('Missing product '+l.sku);let loc=fd.get('loc_'+l.id);if(stockLocation(p,loc).id!==target.warehouseId)throw Error('Invalid warehouse location.');moveStock(p,loc,kind,qty,target.id+' '+reference);Object.assign(d.moves.at(-1),{batchId:target.id,reference,party:target.contactName});if(isReturn)l.returned=(l.returned||0)+qty;else l.fulfilled+=qty;sum+=qty}if(!sum)throw Error('Enter at least one quantity.');target.events.push({date:new Date().toISOString(),type:kind,qty:sum,reference})});render();toast('Order stock movement recorded.')},'Confirm quantities')}
 function printOrder(o){let w=window.open('','_blank');if(!w){toast('Allow popups to print.');return}w.document.write('<!doctype html><html><head><title>'+esc(o.id)+'</title><style>body{font:15px Arial;margin:40px;color:#172a47}table{border-collapse:collapse;width:100%;margin:25px 0}td,th{padding:10px;border-bottom:1px solid #ccd3df;text-align:left}button{padding:10px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print</button><p><strong>'+esc(companyTitle(getAppearance(data.appearance).name))+'</strong></p><h1>'+esc(o.type==='purchase'?'Purchase order':'Sales order')+' '+esc(o.id)+'</h1><p>'+esc(o.contactName)+' · '+esc(o.date)+' · '+esc(orderStatus(o))+'</p><p>Warehouse: '+esc(whName(o.warehouseId))+' · Reference: '+esc(o.reference)+'</p><table><thead><tr><th>SKU</th><th>Product</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'+o.lines.map(l=>'<tr><td>'+esc(l.sku)+'</td><td>'+esc(l.name)+'</td><td>'+l.qty+'</td><td>'+money(l.price)+'</td><td>'+money(l.price*l.qty)+'</td></tr>').join('')+'</tbody></table><h2>Total '+money(orderValue(o))+'</h2><p>'+esc(o.notes)+'</p><p>Inventory order document — not a tax invoice.</p></body></html>');w.document.close()}
-function integrationPage(){return '<div class="reportgrid">'+businessHeader('Cloud workspace','Company · '+esc(companyName()),actionBtn('cloud-retry','Retry sync'))+'<p>Current status: <strong id="cloudDetail">'+esc(cloud.message)+'</strong></p><p>The main account keeps your original workspace. Additional companies are linked to your sign-in.</p>'+actionBtn('cloud-reload','Reload cloud data')+' '+actionBtn('precloud-backup','Download previous browser copy')+'</section>'+businessHeader('Amazon Seller Central','Use Amazon report exports to update stock and sales fields.')+'<p><span class="badge gray">Not connected</span></p><p>Live Amazon sync requires SP-API seller authorization and credentials. Until connected, import inventory and business-report CSV/TXT files manually.</p><button class="primary" data-act="import">Import Amazon report</button></section></div>'}
+function integrationPage(){return '<div class="reportgrid">'+businessHeader('Cloud workspace','Company · '+esc(companyName()),actionBtn('cloud-retry','Retry sync'))+'<p>Current status: <strong id="cloudDetail">'+esc(cloud.message)+'</strong></p><p>The main account keeps your original workspace. Additional companies are linked to your sign-in.</p>'+actionBtn('cloud-reload','Reload cloud data')+' '+actionBtn('precloud-backup','Download previous browser copy')+'</section>'+businessHeader('Amazon Seller Central','Use Amazon report exports to update stock and sales fields.')+'<p><span class="badge gray">Not connected</span></p><p>Live Amazon sync requires SP-API seller authorization and credentials. Until connected, import inventory and business-report CSV/TXT files manually.</p><button class="secondary" data-act="view" data-val="inventory">Open All inventory</button></section></div>'}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-business]');if(!b)return;let a=b.dataset.business,id=b.dataset.id,o=data.orders.find(o=>o.id===id);
  try{if(a==='contact-new')contactModal();else if(a==='contact-edit')contactModal(data.contacts.find(c=>c.id===id));else if(a==='wh-new')warehouseModal();else if(a==='wh-edit')warehouseModal(data.warehouses.find(w=>w.id===id));else if(a==='transfer-new')transferModal();else if(a==='order-new-purchase')orderModal('purchase');else if(a==='order-new-sales')orderModal('sales');else if(a==='order-line-add')$('#orderLines').insertAdjacentHTML('beforeend',orderLineMarkup(b.dataset.type));else if(a==='order-line-remove')b.closest('tr').remove();else if(a==='order-view'&&o)orderDetail(o);else if(a==='order-print'&&o)printOrder(o);else if(a==='order-fulfill'&&o)fulfillModal(o);else if(a==='order-return'&&o)fulfillModal(o,true);else if(a==='order-cancel'&&o&&confirm('Cancel '+o.id+'?')){businessTransaction(d=>{let t=d.orders.find(x=>x.id===id);if(t.lines.some(l=>l.fulfilled))throw Error('Processed order cannot be cancelled.');t.cancelled=true});render();toast('Order cancelled.')}else if(a==='cloud-retry')retryCloud();else if(a==='cloud-reload')reloadCloud();else if(a==='precloud-backup'){let backup=localStorage.getItem(scopedKey('stockpilot-precloud-backup'));if(!backup)toast('No earlier browser copy available.');else download('stockpilot-precloud-backup.json',JSON.stringify({...JSON.parse(backup),stockpilotAccount:selectedAccount}),'application/json')}else if(a==='remove-image'){$('#productImage').value='';$('#imagePreview').innerHTML='';$('#imageStatus').textContent='Image removed on save.'}}catch(e){toast(e.message)}
 });
@@ -57,3 +58,89 @@ document.addEventListener('change',e=>{let t=e.target;if(t.id==='productFile')up
 function hasProductPhoto(p){return validPhotoLink(p.image)}
 function productPhoto(p){return hasProductPhoto(p)?'<img class="product-photo" src="'+esc(p.image)+'" alt="'+esc(p.name)+'" loading="lazy">':'<div class="producticon">'+esc(p.brand.slice(0,2).toUpperCase())+'</div>'}
 function productImageField(p){return '<div class="product-image-field"><div id="imagePreview">'+(hasProductPhoto(p)?'<img class="product-photo-preview" src="'+esc(p.image)+'" alt="Product preview">':'')+'</div><div><label class="field">Product image<input id="productFile" type="file" accept="image/jpeg,image/png,image/webp"></label><input type="hidden" name="image" id="productImage" value="'+esc(p.image||'')+'"><p class="note" id="imageStatus">JPG, PNG or WEBP · maximum 5 MB</p>'+actionBtn('remove-image','Remove image')+'</div></div>'}
+
+const expenseCategories=['Rent','Salary','Electricity','Marketing','Shipping','Packaging','Office Expenses','Other'];
+const paymentMethods=['Cash','UPI','Bank transfer','Credit card','Debit card','Cheque','Other'];
+let expenseMonth='',expenseFilter='';
+function validateExpenses(entries){
+  const ids=new Set();let sum=0;
+  for(const x of entries){
+    if(!x||typeof x.id!=='string'||!x.id||ids.has(x.id)||typeof x.name!=='string'||!x.name.trim()||
+       typeof x.notes!=='string'||!expenseCategories.includes(x.category)||!paymentMethods.includes(x.method)||
+       !Number.isSafeInteger(x.paise)||x.paise<=0||!Number.isSafeInteger(sum+=x.paise)||
+       !/^\d{4}-\d\d-\d\d$/.test(x.date)||!Number.isFinite(Date.parse(x.date))||new Date(x.date).toISOString().slice(0,10)!==x.date)
+       throw Error('Check expense details, date and amount.');
+    ids.add(x.id);
+  }
+}
+function expenseSummary(entries,month='',filter=''){
+  const rows=entries.filter(x=>(!month||x.date.startsWith(month))&&(!filter||x.category===filter)).sort((a,b)=>b.date.localeCompare(a.date));
+  const categories=expenseCategories.map(name=>({name,total:rows.reduce((n,x)=>n+(x.category===name?x.paise:0),0)})).filter(c=>c.total).sort((a,b)=>b.total-a.total);
+  return {rows,categories,total:categories.reduce((n,x)=>n+x.total,0)};
+}
+function expensePage(){
+  const {rows,categories,total}=expenseSummary(data.expenses,expenseMonth,expenseFilter);
+  const options=values=>values.map(v=>[v,v]);
+  return `<div class="expenses">
+    <div class="expense-tools">
+      <label>Period<select id="exMonth"><option value="">All dates</option>${invOptions(options([...new Set([...data.expenses.map(x=>x.date.slice(0,7)),expenseMonth].filter(Boolean))].sort().reverse()),expenseMonth)}</select></label>
+      <label>Category<select id="exCategory"><option value="">All categories</option>${invOptions(options(expenseCategories),expenseFilter)}</select></label>
+      <button class="primary" data-expense="add">＋ Add expense</button>
+    </div>
+    <div class="expense-summary">
+      <div class="expense-total"><span>Total expenses</span><strong>${money(total/100)}</strong>
+      <span>${fmt(rows.length)} records · ${categories.length} categories</span>
+      <small>${esc(companyName())} · ${expenseMonth||'All dates'} · ${expenseFilter||'All categories'}</small></div>
+      <section class="panel"><h2>Spending by category</h2>
+      ${categories.map((c,i)=>`<div class="ov-location"><div><span>${c.name}</span><b>${money(c.total/100)}</b></div><div class="ov-track"><i style="width:${c.total/total*100}%;background:${['var(--blue)','#209989','#9271d7','#dc9040'][i%4]}"></i></div></div>`).join('')||'<p class="note">Category totals will appear when you record expenses.</p>'}</section>
+    </div>
+    <section class="panel"><div class="panelhead"><h2>Expense records</h2>${expenseMonth||expenseFilter?'<button class="inv-link" data-expense="reset">Clear filters</button>':''}</div>
+    ${rows.length?`<div class="tablewrap" tabindex="0"><table><thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Payment method</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.date}</td><td><strong>${esc(x.name)}</strong><small>${esc(x.notes)}</small></td><td>${x.category}</td><td>${x.method}</td><td><b>${money(x.paise/100)}</b></td><td><button class="mini" data-expense="edit" data-id="${esc(x.id)}">Edit</button> <button class="mini red" data-expense="delete" data-id="${esc(x.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No expenses for this selection.</p>'}</section></div>`;
+}
+function expenseModal(record){
+  const now=new Date(),today=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const x=record||{date:today,category:expenseFilter||'Other',method:'UPI',notes:'',name:''};
+  modal(record?'Edit expense':'Add expense',`<div class="fields">
+    <label class="field wide">Expense name / description<input name="description" required maxlength="160" autofocus value="${esc(x.name)}" placeholder="e.g. December office rent"></label>
+    <label class="field">Category<select name="category">${invOptions(expenseCategories.map(v=>[v,v]),x.category)}</select></label>
+    <label class="field">Amount (₹)<input type="number" min="0.01" step="0.01" name="amount" required placeholder="0.00" value="${record?(x.paise/100).toFixed(2):''}"></label>
+    <label class="field">Date<input name="date" type="date" required value="${x.date}"></label>
+    <label class="field">Payment method<select name="method">${invOptions(paymentMethods.map(v=>[v,v]),x.method)}</select></label>
+    <label class="field wide">Notes (optional)<textarea name="notes" maxlength="1500" rows="3">${esc(x.notes)}</textarea></label>
+    </div><p class="red" id="expenseError" role="alert"></p>`,fd=>{
+      try{
+        const amount=fd.get('amount').trim();
+        if(!/^(?:\d+|\d*\.\d{1,2})$/.test(amount))throw Error('Enter a positive amount with up to two decimals.');
+        const entry={id:record?.id||crypto.randomUUID(),name:fd.get('description').trim(),category:fd.get('category'),date:fd.get('date'),method:fd.get('method'),notes:fd.get('notes').trim(),paise:Math.round(Number(amount)*100)};
+        businessTransaction(d=>{
+          if(!record)d.expenses.push(entry);
+          else{
+            const index=d.expenses.findIndex(e=>e.id===entry.id);
+            if(index<0)throw Error('Record no longer available.');
+            d.expenses[index]=entry;
+          }
+        });
+        if(!expenseSummary([entry],expenseMonth,expenseFilter).rows.length)expenseMonth=expenseFilter='';
+        render();toast('Expense saved.');
+      }catch(err){$('#expenseError').textContent=err.message;throw err}
+    },'Save expense');
+}
+function removeExpense(x){
+  if(!confirm('Delete '+x.name+' ('+money(x.paise/100)+') from '+companyName()+'?'))return;
+  businessTransaction(d=>{d.expenses=d.expenses.filter(e=>e.id!==x.id)});
+  render();toast('Expense deleted.');
+}
+document.addEventListener('change',e=>{
+  if(e.target.id==='exMonth')expenseMonth=e.target.value;
+  else if(e.target.id==='exCategory')expenseFilter=e.target.value;
+  else return;
+  render();
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-expense]');if(!b)return;
+  const action=b.dataset.expense,x=data.expenses.find(r=>r.id===b.dataset.id);
+  if(action==='add')expenseModal();
+  if(action==='edit'&&x)expenseModal(x);
+  if(action==='delete'&&x)removeExpense(x);
+  if(action==='reset'){expenseMonth=expenseFilter='';render()}
+});
