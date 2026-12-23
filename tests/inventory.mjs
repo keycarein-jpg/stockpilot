@@ -5,11 +5,11 @@ import vm from 'node:vm';
 
 const stub = { addEventListener() {}, querySelectorAll: () => [] };
 const context = vm.createContext({
-  document: { ...stub, querySelector: () => ({ ...stub }) }, window: stub,
+  document: { ...stub, documentElement:{dataset:{},style:{setProperty(){}}}, querySelector: () => ({ ...stub, setAttribute(){} }) }, window: stub,
   localStorage: { getItem: () => null, setItem: () => assert.fail('Unexpected storage write') }
 });
 const run = code => vm.runInContext(code, context);
-for (const file of ['features', 'cloud', 'business', 'bulk', 'inventory', 'app']) {
+for (const file of ['features', 'cloud', 'business', 'bulk', 'inventory', 'appearance', 'app']) {
   vm.runInContext(readFileSync('web/' + file + '.js', 'utf8'), context, { filename: file + '.js' });
   if (file === 'cloud') run('initializeCloud = () => {}');
 }
