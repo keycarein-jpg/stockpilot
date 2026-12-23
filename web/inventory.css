@@ -239,3 +239,28 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 .inv-pagebar select,.inv-work .inv-pagebar input[type=number]{width:74px;padding:7px;font-variant-numeric:tabular-nums}
 .inv-pagebar button.secondary{font-size:20px;padding:2px 12px}
 .inv-pagebar button:disabled{opacity:.4;cursor:default}
+
+[data-page=inventory] main>header{align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+[data-page=inventory] header :is(.eyeline,#subtitle){display:none}
+[data-page=inventory] header h1{font-size:1.32rem;line-height:1.3;margin:0}
+[data-page=inventory] header .actions{gap:6px;width:auto}
+[data-page=inventory] header .actions button{font-size:.85rem;padding:8px 11px}
+[data-page=inventory] .inv-work{padding:12px}
+[data-page=inventory] .inv-head{margin-bottom:8px;gap:8px}
+[data-page=inventory] .inv-head h2{font-size:.95rem}
+[data-page=inventory] .inv-head .inv-modes button{width:32px;height:29px}
+[data-page=inventory] .inv-work .pick-tools{margin:8px 0;gap:7px}
+[data-page=inventory] .inv-work :is(.secondary,select){padding-block:7px;min-height:32px;font-size:.84rem}
+.pick-tools .pick-icon{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--control-line);background:var(--surface);color:var(--action-ink)}
+.pick-tools .pick-icon:is(:hover,[aria-pressed=true]){background:var(--action-soft);border-color:var(--action-ink)}
+.inv-work .inv-products{grid-template-columns:repeat(auto-fill,minmax(min(325px,100%),1fr));gap:12px}
+.inv-work .inv-picture{aspect-ratio:1.6}
+.inv-work .item-strip{display:grid;width:100%;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) auto minmax(0,.9fr);gap:7px;align-items:center;padding:11px 10px;border-radius:0;background:var(--surface);color:var(--ink);font-size:.84rem;text-align:left;white-space:nowrap}
+.item-strip>*{overflow:hidden;text-overflow:ellipsis}
+.item-strip span{font-weight:450;color:var(--muted)}
+.item-strip b{color:var(--action-ink)}
+.inv-work .item-strip:hover{background:var(--action-soft)}
+.inactive-mark{display:inline-block;border-radius:6px;background:var(--nav-bg);color:white;font-size:.78rem;padding:3px 7px}
+:is(.short-card,.inv-product)>.inactive-mark{position:absolute;top:12px;left:12px;z-index:2}
+.short-card>.inactive-mark{left:auto;right:12px}
+.inv-work .inv-pagebar{margin:14px 0 0;padding-top:10px;border-top:1px solid var(--line)}

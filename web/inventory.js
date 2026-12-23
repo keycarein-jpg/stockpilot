@@ -57,7 +57,7 @@ function saveInventoryPrefs(){
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
-  inventoryPage=1;
+  inventoryPage=1;itemState='all';
   picking=false; picked.clear(); activeGroup='';
   Object.assign(invFilters,invDefaults);
   if(statusFilter==='eligible')invFilters.eligible='yes';
@@ -91,6 +91,7 @@ function inventoryRows(){
   if(invRangeError())return [];
   const ranges=invRanges.filter(([, ,lo,hi])=>f[lo]!==''||f[hi]!=='');
   const rows=data.products.filter(p=>{
+    if(view==='inventory'&&itemState!=='all'&&(p.active!==false)!==(itemState==='active'))return false;
     if(invPrefs.mode==='variants'&&!p.variantFamily)return false;
     if(activeGroup&&!groupsOf(p).includes(activeGroup))return false;
     if(view==='alerts'&&status(p)==='in')return false;
@@ -116,7 +117,7 @@ function inventoryRows(){
   return field?rows.sort(invCompare(field,order)):rows;
 }
 function invProduct(p){
-  const details=[p.sku];
+  const details=[p.sku];if(p.active===false)details.push('Inactive');
   if(view==='dashboard')details.push(p.brand,...(p.barcode?[p.barcode]:[]));
   return `<div class="tableProduct">${productPhoto(p)}<div><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>${details.map(esc).join(' · ')}</small></div></div>`;
 }
@@ -146,18 +147,16 @@ function invCards(rows,keys){
   </article>`).join('')}</div>`;
 }
 
-// This view always shows the same three values, independently of table preferences.
+// Product-only cards keep a single caption independent of column preferences.
 function invProducts(rows){
-  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}
+  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
     <div class="inv-picture">
       ${hasProductPhoto(p)?`<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
     </div>
-    <dl>
-      <div class="inv-product-sku"><dt>SKU</dt><dd>${esc(p.sku)}</dd></div>
-      <div class="inv-product-color"><dt>Color</dt><dd>${esc(p.color||'—')}</dd></div>
-      <div class="inv-product-qty"><dt>Qty</dt><dd class="${p.stock===0?'red':''}">${fmt(p.stock)}</dd></div>
-    </dl>
+    <button type="button" class="item-strip" data-act="edit" data-sku="${esc(p.sku)}" title="${esc([p.name,p.sku,'Qty '+fmt(p.stock),p.color||'—'].join(' · '))}">
+      <strong>${esc(p.name)}</strong><span>${esc(p.sku)}</span><b>Qty ${fmt(p.stock)}</b><span>${esc(p.color||'—')}</span>
+    </button>
   </article>`).join('')}</div>`;
 }
 document.addEventListener('error',event=>{
@@ -425,7 +424,7 @@ document.addEventListener('click',e=>{
 });
 
 const picked=new Set();
-let picking=false,activeGroup='';
+let picking=false,activeGroup='',itemState='all';
 const groupsOf=p=>Array.isArray(p.inventoryGroups)?p.inventoryGroups.filter(x=>typeof x==='string'&&x):[];
 const groupNames=()=>[...new Set(data.products.flatMap(groupsOf))].sort(invCollator.compare);
 const pickedProducts=()=>data.products.filter(p=>picked.has(p.sku));
@@ -436,15 +435,18 @@ function pickToolbar(rows){
   const count=pickedProducts().length,shown=rows.filter(p=>picked.has(p.sku)).length;
   const groups=groupNames(),disabled=count?'':'disabled';
   return `<div class="pick-tools">
+    <button class="pick-icon" data-pick-action="all" aria-label="Select all matching products across all pages" title="Select all · ${fmt(rows.length)} products across all pages" aria-pressed="${!!rows.length&&shown===rows.length}" ${rows.length?'':'disabled'}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12l3 3 7-7"/></svg></button>
+    ${view==='inventory'?'<select aria-label="Product activity" id="item-state">'+invOptions([['all','All items'],['active','Active items'],['inactive','Inactive items']],itemState)+'</select>':''}
     <button class="secondary" data-pick-action="toggle" aria-pressed="${picking}">${picking?'Done':'Select products'}</button>
     ${groups.length?`<select aria-label="Product group" id="pick-group"><option value="">All groups</option>${invOptions(groups.map(g=>[g,g]),activeGroup)}</select>`:''}
-    <button class="secondary" data-pick-action="all" title="Select matching products across all pages" ${rows.length?'':'disabled'}>Select all (${fmt(rows.length)})</button>
     ${picking?`
     <strong aria-live="polite">${count} selected${count>shown?' · '+(count-shown)+' hidden by filters':''}</strong>
     <button class="inv-link" data-pick-action="clear" ${disabled}>Clear</button>
     <div class="actions"><button class="secondary" data-pick-action="group" ${disabled}>＋ Create / add to group</button>
     ${activeGroup?'<button class="secondary" data-pick-action="remove" '+disabled+'>Remove from group</button>':''}
     <button class="primary" data-pick-action="export" ${disabled}>Export selected (.xlsx)</button>
+    <button class="secondary" data-pick-action="activate" ${disabled}>Activate</button>
+    <button class="secondary" data-pick-action="deactivate" ${disabled}>Make inactive</button>
     <button class="secondary pick-delete" data-pick-action="delete" ${disabled}>Delete selected</button></div>`:''}
   </div>`;
 }
@@ -492,6 +494,7 @@ function deletePicked(products){
 }
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.id==='item-state'){itemState=el.value;picked.clear();picking=false;refreshInventory();return}
   if(el.id==='pick-group'){activeGroup=el.value;refreshInventory();return}
   const sku=el.dataset.pickSku;
   if(sku!==undefined){picking=true;el.checked?picked.add(sku):picked.delete(sku);updatePickBar()}
@@ -499,7 +502,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('click',e=>{
   const action=e.target.closest('[data-pick-action]')?.dataset.pickAction;
   if(!action)return;
-  if(action==='all'){selectMatching();refreshInventory(true);return}
+  if(action==='all'){const rows=inventoryRows();if(rows.every(p=>picked.has(p.sku))){rows.forEach(p=>picked.delete(p.sku));picking=!!picked.size}else selectMatching();refreshInventory(true);return}
   if(action==='toggle'||action==='clear'){
     if(action==='toggle')picking=!picking;
     picked.clear();refreshInventory(true);return;
@@ -508,6 +511,12 @@ document.addEventListener('click',e=>{
   if(!products.length)return;
   if(action==='export')return downloadWorkbook(accountFile('selected-products.xlsx'),{Inventory:selectedSheet(products)});
   if(action==='delete')return deletePicked(products);
+  if(action==='activate'||action==='deactivate'){
+    const active=action==='activate';
+    if(!confirm((active?'Activate ':'Make inactive · ')+skus.size+' selected products? Stock and history will stay unchanged.'))return;
+    setItemActivity(skus,active);
+    picked.clear();picking=false;render();toast('Product status updated.');return;
+  }
   if(action==='remove'){
     assignGroup(skus,activeGroup,true);picked.clear();
     if(!groupNames().includes(activeGroup))activeGroup='';
@@ -565,7 +574,7 @@ function productLayout(a,editing,field){
       <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
       ${editing?'':'<div class="entry-tools"><button type="button" class="inv-link" data-pe="single">Generate SKU</button><span class="note">Blank SKU and barcode fields are filled automatically.</span></div>'}
     </fieldset>
-    ${editing?'':variantPanel()}
+    ${editing?'<label class="field">Product status<select name="itemActivity">'+invOptions([['active','Active'],['inactive','Inactive']],a.active===false?'inactive':'active')+'</select></label>':variantPanel()}
     <details class="pe-extra"><summary>Product image</summary>${productImageField(a)}</details>
     <details class="pe-extra"><summary>Fulfilment & reorder settings</summary><div class="pe-grid">${block('channel lead safety')}</div></details>
     <details id="peMetrics" class="pe-extra"><summary>ASIN, sales & traffic</summary><fieldset class="pe-grid">${block('asin monthlySales orders units bb views oosViews')}</fieldset></details>
@@ -700,10 +709,10 @@ function compactList(rows,variants=false){
   const headers=[['name','Name'],['sku','SKU'],['stock','Stock on hand'],['reorder','Reorder level']];
   if(variants)headers.splice(2,0,['color','Color'],['variantModel','Size / model']);
   return `<div class="tablewrap inv-table short-list" tabindex="0"><table><thead><tr><th aria-label="Select"></th>${headers.map(([id,label])=>id==='variantModel'?'<th>'+label+'</th>':invHeader({id,label},true)).join('')}</tr></thead>
-  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
+  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${inactiveMark(p)}${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function compactGrid(rows){
-  return `<div class="short-grid">${rows.map(p=>`<article class="short-card">
+  return `<div class="short-grid">${rows.map(p=>`<article class="short-card">${inactiveMark(p)}
     ${shortPick(p)}<button class="short-photo" aria-label="Edit ${esc(p.sku)}" data-act="edit" data-sku="${esc(p.sku)}">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</button>
     ${shortName(p)}<small>SKU · ${esc(p.sku)}</small>
     <dl><dt>Stock on hand</dt><dd>${shortStock(p)}</dd><dt>Selling price</dt><dd>${money(p.salePrice)}</dd><dt>Cost price</dt><dd>${money(p.costPrice)}</dd></dl>
@@ -741,7 +750,7 @@ function pagedInventory(rows){
     <button class="secondary" data-page-step="-1" aria-label="Previous page" ${inventoryPage===1?'disabled':''}>‹</button>
     <label>Page <input type="number" min="1" max="${pages}" value="${inventoryPage}" data-page-jump> of ${fmt(pages)}</label>
     <button class="secondary" data-page-step="1" aria-label="Next page" ${inventoryPage===pages?'disabled':''}>›</button></div>`;
-  return nav+(invPrefs.mode==='variants'&&pages>1?'<p class="note">Family totals reflect the variants on this page.</p>':'')+invResults(rows.slice(start,end))+(pages>1?nav:'');
+  return (invPrefs.mode==='variants'&&pages>1?'<p class="note">Family totals reflect the variants on this page.</p>':'')+invResults(rows.slice(start,end))+nav;
 }
 function moveInventoryPage(page){
   inventoryPage=Number.isInteger(page)?page:1;
@@ -763,3 +772,12 @@ document.addEventListener('change',e=>{
     moveInventoryPage(1);
   }else if(el.hasAttribute('data-page-jump'))moveInventoryPage(Number(el.value));
 });
+
+function inactiveMark(p){
+  return p.active===false?'<span class="inactive-mark">Inactive</span>':'';
+}
+function setItemActivity(skus,active){
+  businessTransaction(d=>{
+    for(const p of d.products)if(skus.has(p.sku))p.active=active;
+  });
+}

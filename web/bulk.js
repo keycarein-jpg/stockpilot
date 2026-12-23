@@ -120,6 +120,7 @@ function receiveProducts(mode=''){
   function prepare(raw,dest,ref){
     if(mode&&!selection())throw Error('Choose a customer or supplier.');
     const plan=planReceipt(raw,dest,selling()?'':ref);
+    if(selling()&&plan.items.some(i=>data.products.some(p=>p.sku===i.sku&&p.active===false)))throw Error('Activate inactive products before creating a sales order.');
     if(selling()&&plan.items.some(i=>i.product))throw Error('Use existing SKUs for a sales order.');
     return plan;
   }
