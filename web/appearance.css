@@ -351,3 +351,30 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 .ov-categories li span:nth-child(2){color:#d5e2f6}
 .ov-categories li strong{text-align:right;color:#fff}
 @container (max-width:480px){.ov-categories li{grid-template-columns:minmax(0,1fr) auto 56px;gap:6px;font-size:.83rem}}
+
+/* Keep the overview compact while retaining every category. */
+.ov-hero{padding:14px 20px;gap:10px 20px;grid-template-columns:minmax(0,1fr) minmax(285px,1fr)}
+.ov-total{font-size:clamp(1.85rem,4cqw,2.6rem);margin:3px 0 0}
+.ov-health{border:0;padding:0;gap:16px}
+.ov-ring{width:96px;padding:8px}
+.ov-ring strong{font-size:1.3rem}
+.ov-ring div{font-size:.76rem}
+.ov-key button{padding:5px 3px}
+.ov-categories{padding-top:10px}
+.ov-categories h2,.ov-categories p{display:inline-block;margin:0 12px 0 0;vertical-align:middle}
+.ov-categories h2{font-size:1rem}
+.ov-distribution{height:8px;margin:8px 0 4px}
+.ov-categories ul{max-height:145px}
+.ov-categories li{padding:4px 0;font-size:.875rem}
+@container (min-width:680px){
+  .ov-categories ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+  .ov-categories li:nth-child(2){border-top:0}
+}
+@container (max-width:560px){
+  .ov-hero{grid-template-columns:1fr;padding:12px 14px}
+  .ov-hero>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ov-total{font-size:1.6rem;margin:0}
+  .ov-ring{width:86px}
+  .ov-health{gap:12px}
+  .ov-key button{padding:6px 2px}
+}
