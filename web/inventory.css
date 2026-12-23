@@ -197,3 +197,38 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 .inv-card:has(.pick-box){padding-top:50px}
 :is(.inv-product,.inv-card):has(.pick-box input:checked){outline:2px solid var(--blue);outline-offset:-2px}
 .inv-table tr:has(.pick-box input:checked) td{background:var(--action-soft)}
+
+/* Compact inventory views */
+.inv-work .inv-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.inv-work .inv-modes{display:inline-flex;width:auto;flex:none;gap:2px;padding:3px}
+.inv-work .inv-modes button{width:38px;height:36px;flex:none;padding:0}
+.inv-work .inv-modes button:hover{background:var(--action-hover)}
+.inv-work .inv-modes button[aria-pressed=true]{color:var(--action-ink);background:var(--surface);box-shadow:0 1px 4px #14263f24}
+.short-list table{width:100%;min-width:590px}
+.short-list :is(td,th){padding-inline:10px}
+.short-list td{padding-block:12px}
+.short-list :is(td,th):first-child{width:40px;padding-inline:4px}
+.short-list :is(td,th):nth-last-child(-n+2){text-align:right;font-variant-numeric:tabular-nums}
+.short-item{display:flex;align-items:center;gap:12px}
+.short-item :is(.product-photo,.producticon){width:42px;height:42px;flex:none;object-fit:contain;border-radius:7px}
+.short-name,.short-stock{background:none;padding:0;font-size:.925rem;font-weight:650;text-align:left}
+.short-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--action-ink);max-width:clamp(155px,28cqw,420px)}
+.short-name:hover,.short-stock:hover{text-decoration:underline}
+.short-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:15px}
+.short-card{position:relative;border-radius:14px;padding:10px;background:var(--surface);border:1px solid var(--line);min-width:0;box-shadow:0 3px 12px #0f234507}
+.short-card>.pick-box{position:absolute;left:16px;top:16px;z-index:1;box-shadow:0 1px 5px #19293918}
+.short-card:has(input:checked),.short-card:hover{border-color:var(--blue);box-shadow:0 5px 16px #17376816}
+.short-photo{display:grid;place-items:center;width:100%;aspect-ratio:1.48;background:var(--bg);padding:0;overflow:hidden;position:relative}
+.short-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:white}
+.short-photo svg{height:52px;width:52px;color:var(--muted);opacity:.4}
+.short-card .short-name{display:block;margin:15px 6px 4px;max-width:calc(100% - 12px);color:var(--ink);font-size:1rem}
+.short-card small{display:block;margin-inline:6px;color:var(--muted);overflow-wrap:anywhere}
+.short-card dl{display:grid;grid-template-columns:auto 1fr;gap:8px;margin:14px 6px 6px;padding-top:12px;border-top:1px solid var(--line);font-size:.875rem}
+.short-card dt{color:var(--muted)}
+.short-card dd{text-align:right;margin:0;font-weight:600;overflow-wrap:anywhere}
+.short-family{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.short-family summary{cursor:pointer;background:var(--action-soft);color:var(--action-ink);padding:14px;font-weight:650;overflow-wrap:anywhere}
+.short-family summary span{display:inline-block;margin-left:10px;font-size:.85rem;font-weight:500}
+.short-family table{min-width:760px}
+@media(prefers-reduced-motion:no-preference){.short-card{transition:box-shadow .18s,border-color .18s,transform .18s}.short-card:hover{transform:translateY(-2px)}}
+@container inventory (max-width:530px){.inv-work .inv-head h2{width:100%}.inv-work .inv-modes button{width:34px}.inv-work .inv-head{gap:6px}}

@@ -46,7 +46,7 @@ function readInventoryPrefs(){
   // Upgrade the previous default and Show all layouts once, leaving custom choices alone.
   if(Array.isArray(keys)&&!saved.version&&invDefaultColumns.every(id=>id==='color'||keys.includes(id))&&!keys.includes('color'))keys.push('color');
   return {
-    mode:['cards','products'].includes(saved?.mode)?saved.mode:'table',
+    ...(saved?.detailed?{detailed:true}:{}),mode:['cards','products','variants'].includes(saved?.mode)?saved.mode:'table',
     columns:Array.isArray(keys)&&(!keys.length||keys.some(k=>invColumns.some(c=>c.id===k)))
       ?invColumns.map(c=>c.id).filter(k=>keys.includes(k)):[...invDefaultColumns]
   };
@@ -90,6 +90,7 @@ function inventoryRows(){
   if(invRangeError())return [];
   const ranges=invRanges.filter(([, ,lo,hi])=>f[lo]!==''||f[hi]!=='');
   const rows=data.products.filter(p=>{
+    if(invPrefs.mode==='variants'&&!p.variantFamily)return false;
     if(activeGroup&&!groupsOf(p).includes(activeGroup))return false;
     if(view==='alerts'&&status(p)==='in')return false;
     if(f.status&&status(p)!==f.status)return false;
@@ -106,7 +107,7 @@ function inventoryRows(){
       const n=id==='reorder'?reorder(p):p[id];
       if(n==null||f[lo]!==''&&n<Number(f[lo])||f[hi]!==''&&n>Number(f[hi]))return false;
     }
-    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.color,p.barcode,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
+    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.color,p.barcode,p.variantFamily,p.variantModel,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
       .some(v=>String(v??'').toLowerCase().includes(needle));
   });
   const [key,order]=f.sort.split(':');
@@ -182,11 +183,11 @@ function invSortChoices(){
     (c.sort||c.label)+' · '+(c.text?['A–Z','Z–A']:['Low to high','High to low'])[i]]));
 }
 function invColumnMenu(){
-  return `<details class="inv-columns" ${invPrefs.mode==='products'?'hidden':''}>
+  return `<details class="inv-columns" ${['products','variants'].includes(invPrefs.mode)?'hidden':''}>
     <summary class="secondary"><span class="inv-icon inv-columns-icon" aria-hidden="true"></span>Columns</summary>
     <div class="inv-panel" role="group" aria-label="Visible columns">
       <div class="inv-menu-title"><strong>Visible columns</strong><button class="inv-link" data-inv="defaults">Reset to default</button></div>
-      <div class="inv-checks">${invColumns.map(c=>`<label><input type="checkbox" data-inv-column="${c.id}"${invPrefs.columns.includes(c.id)?' checked':''}>${c.label}</label>`).join('')}</div>
+      <button class="inv-link" data-inv="compact">Use compact layout</button><div class="inv-checks">${invColumns.map(c=>`<label><input type="checkbox" data-inv-column="${c.id}"${invPrefs.columns.includes(c.id)?' checked':''}>${c.label}</label>`).join('')}</div>
       <div class="inv-menu-bottom"><button class="inv-link" data-inv="show">Show all</button><button class="inv-link" data-inv="hide">Hide all</button><button class="primary" data-inv="done">Done</button></div>
     </div>
   </details>`;
@@ -216,7 +217,8 @@ function invAdvanced(){
 }
 function invCount(rows){
   const units=rows.reduce((sum,p)=>sum+p.stock,0);
-  const total=view==='alerts'?data.products.filter(p=>status(p)!=='in').length:data.products.length;
+  const total=data.products.filter(p=>(view!=='alerts'||status(p)!=='in')&&(invPrefs.mode!=='variants'||p.variantFamily)).length;
+  if(invPrefs.mode==='variants'){const n=new Set(rows.map(p=>p.variantFamily)).size;return fmt(rows.length)+(rows.length===1?' variant':' variants')+' · '+fmt(n)+(n===1?' family':' families')+' · '+fmt(units)+(units===1?' unit':' units')}
   return (rows.length===total?'':fmt(rows.length)+' of ')+fmt(total)+(total===1?' product':' products')+
     ' · '+fmt(units)+(units===1?' unit':' units');
 }
@@ -239,9 +241,11 @@ function invChips(){
 function invResults(rows){
   const error=invRangeError();
   if(error)return `<div class="empty red" role="alert">${esc(error)}</div>`;
+  if(invPrefs.mode==='variants')return familyView(rows);
   if(invPrefs.mode!=='products'&&!invPrefs.columns.length)return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
   if(!rows.length)return '<div class="empty">'+(data.products.length?'No products match your filters.':'No products yet. Add a product or import a CSV.')+'</div>';
   if(invPrefs.mode==='products')return invProducts(rows);
+  if(!invPrefs.detailed&&invPrefs.columns.join()===invDefaultColumns.join())return invPrefs.mode==='cards'?compactGrid(rows):compactList(rows);
   return invPrefs.mode==='cards'?invCards(rows,invPrefs.columns):table(rows,invPrefs.columns,true);
 }
 function inventory(){
@@ -251,11 +255,11 @@ function inventory(){
   const rows=inventoryRows();
   const statuses=[['out','Out of stock'],['low','Low stock']];
   if(view!=='alerts')statuses.push(['in','In stock']);
-  const modes=[['table','Horizontal'],['cards','Vertical'],['products','Only Product View']];
+  const modes=[['table','Horizontal list'],['cards','Vertical grid'],['variants','Product variations'],['products','Only Product View']];
   return `<section class="panel inv-work">
     <div class="inv-head">
       <h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>
-      <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-pressed="${invPrefs.mode===key}"><span class="inv-icon inv-${key}-icon" aria-hidden="true"></span>${label}</button>`).join('')}</div>
+      <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-label="${label}" title="${label}" aria-pressed="${invPrefs.mode===key}">${layoutIcon(key)}</button>`).join('')}</div>
       ${invColumnMenu()}
       ${view==='inventory'?'':'<button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>'}
     </div>
@@ -315,10 +319,11 @@ document.addEventListener('click',e=>{
     $('#inv-sort').value=invSort;
   }else if(invMode){
     invPrefs.mode=invMode;
-    $('.inv-columns').hidden=invMode==='products';
+    $('.inv-columns').hidden=['products','variants'].includes(invMode);
     document.querySelectorAll('[data-inv-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.invMode===invMode));
     saveInventoryPrefs();
-  }else if(['show','hide','defaults'].includes(inv)){
+  }else if(['show','hide','defaults','compact'].includes(inv)){
+    invPrefs.detailed=inv!=='compact';
     invPrefs.columns=inv==='show'?invColumns.map(c=>c.id):inv==='hide'?[]:[...invDefaultColumns];
     document.querySelectorAll('[data-inv-column]').forEach(el=>el.checked=invPrefs.columns.includes(el.dataset.invColumn));
     saveInventoryPrefs();
@@ -335,6 +340,7 @@ function invOnFilter(e){
 document.addEventListener('input',invOnFilter);
 document.addEventListener('change',e=>{
   if(e.target.dataset.invColumn){
+    invPrefs.detailed=true;
     invPrefs.columns=Array.from(document.querySelectorAll('[data-inv-column]:checked'),el=>el.dataset.invColumn);
     saveInventoryPrefs();
     refreshInventory(true);
@@ -491,7 +497,7 @@ document.addEventListener('change',e=>{
     refreshInventory(true);return;
   }
   const sku=el.dataset.pickSku;
-  if(sku!==undefined){el.checked?picked.add(sku):picked.delete(sku);updatePickBar()}
+  if(sku!==undefined){picking=true;el.checked?picked.add(sku):picked.delete(sku);updatePickBar()}
 });
 document.addEventListener('click',e=>{
   const action=e.target.closest('[data-pick-action]')?.dataset.pickAction;
@@ -673,3 +679,45 @@ document.addEventListener('click',e=>{
 document.addEventListener('invalid',e=>{
   const section=e.target.closest('.product-editor details');if(section)section.open=true;
 },true);
+
+function layoutIcon(key){
+  const shape={
+    table:'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
+    cards:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    variants:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+    products:'M3 3h18v18H3z M3 17l5-5 4 4 4-6 5 6 M10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+  };
+  return `<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"><path d="${shape[key]}"/></svg>`;
+}
+function shortPick(p){
+  return `<label class="pick-box"><input type="checkbox" data-pick-sku="${esc(p.sku)}" aria-label="Select ${esc(p.sku)}" ${picked.has(p.sku)?'checked':''}></label>`;
+}
+function shortName(p){
+  return `<button class="short-name" title="${esc(p.name)}" data-act="edit" data-sku="${esc(p.sku)}">${esc(p.name)}</button>`;
+}
+function shortStock(p){
+  return `<button class="short-stock ${status(p)==='out'?'red':status(p)==='low'?'orange':'green'}" title="Adjust stock" aria-label="Adjust ${esc(p.sku)} stock, ${fmt(p.stock)} units" data-act="adjust" data-sku="${esc(p.sku)}">${fmt(p.stock)}</button>`;
+}
+function compactList(rows,variants=false){
+  const headers=[['name','Name'],['sku','SKU'],['stock','Stock on hand'],['reorder','Reorder level']];
+  if(variants)headers.splice(2,0,['color','Color'],['variantModel','Size / model']);
+  return `<div class="tablewrap inv-table short-list" tabindex="0"><table><thead><tr><th aria-label="Select"></th>${headers.map(([id,label])=>id==='variantModel'?'<th>'+label+'</th>':invHeader({id,label},true)).join('')}</tr></thead>
+  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function compactGrid(rows){
+  return `<div class="short-grid">${rows.map(p=>`<article class="short-card">
+    ${shortPick(p)}<button class="short-photo" aria-label="Edit ${esc(p.sku)}" data-act="edit" data-sku="${esc(p.sku)}">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</button>
+    ${shortName(p)}<small>SKU · ${esc(p.sku)}</small>
+    <dl><dt>Stock on hand</dt><dd>${shortStock(p)}</dd><dt>Selling price</dt><dd>${money(p.salePrice)}</dd><dt>Cost price</dt><dd>${money(p.costPrice)}</dd></dl>
+  </article>`).join('')}</div>`;
+}
+function familyView(rows){
+  const groups=new Map();
+  for(const p of rows){
+    if(!p.variantFamily)continue;
+    if(!groups.has(p.variantFamily))groups.set(p.variantFamily,[]);
+    groups.get(p.variantFamily).push(p);
+  }
+  if(!groups.size)return '<div class="empty">No matching variations. Use Add product with variations to create a family.</div>';
+  return [...groups].map(([family,list])=>`<details class="short-family" open><summary>${esc(family)} <span>${list.length} ${list.length===1?'variant':'variants'} · ${fmt(list.reduce((n,p)=>n+p.stock,0))} units</span></summary>${compactList(list,true)}</details>`).join('');
+}

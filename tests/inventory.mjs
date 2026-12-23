@@ -200,3 +200,15 @@ const parts=await run("excelPartReader(workbook({Inventory:[['SKU','Stock'],['TE
 assert.match(await parts('xl/worksheets/sheet1.xml'),/TEST/);
 assert.equal(await parts('xl/sharedStrings.xml'),'');
 assert.equal(await run("uploadRows({name:'stock.csv',text:async()=> 'SKU,Stock'})"),'SKU,Stock');
+run(`data=normalizeWorkspace({moves:[],products:[
+ fixture('A','Cover Black',12,2,499,{variantFamily:'KC · Cover',color:'Black'}),
+ fixture('B','Cover Red',8,2,399,{variantFamily:'KC · Cover',color:'Red'}),
+ fixture('C','Single',20,4,599)
+]});view='inventory';resetInventory();Object.assign(invPrefs,{mode:'table',columns:[...invDefaultColumns],detailed:false})`);
+assert.match(run("inventory()"),/short-list/);
+assert.match(run("inventory()"),/aria-label="Product variations"/);
+assert.match(run("invPrefs.mode='cards';inventory()"),/Selling price/);
+assert.match(run("invPrefs.mode='variants';inventory()"),/2 variants · 20 units/);
+assert.equal(run("inventoryRows().length"),2);
+assert.equal(run("invFilters.search='Red';inventoryRows().length"),1);
+assert.match(run("invResults(inventoryRows())"),/1 variant · 8 units/);
