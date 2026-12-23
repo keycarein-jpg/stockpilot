@@ -220,3 +220,9 @@ for(const limit of [25,50,100,150]){
 assert.equal((run('inventoryPage=2;pagedInventory(inventoryRows())').match(/data-pick-sku=/g)||[]).length,6);
 assert.equal(run("inventoryLimit=25;invFilters.brand='First';selectMatching();picked.size"),110);
 assert.equal(run("picked.has('R110')"),false);
+const split=run("categoryStockSplit([{category:'Cases',stock:2},{category:' cases ',stock:4},{category:'Cables',stock:3},{stock:1}])");
+assert.deepEqual(Array.from(split,x=>x.percent),[60,30,10]);
+assert.equal(split[2].label,'Uncategorised');
+assert.equal(run("categoryStockSplit([{stock:0}])[0].percent"),0);
+assert.match(run("dashboard()"),/Stock by category/);
+assert.match(run("categoryStockPanel([{category:'A & B',stock:1},{stock:2}])"),/33.3%/);

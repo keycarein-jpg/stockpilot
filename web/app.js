@@ -59,6 +59,7 @@ function ovHero(s){
     <div class="ov-total">${fmt(s.units)} <span>units</span></div>
     </div><div class="ov-health"><div class="ov-ring" style="--ring:${s.all?'conic-gradient(#50d6ac 0 '+green+'%,#ffbf57 '+green+'% '+amber+'%,#ff7986 '+amber+'% 100%)':'#455675'}"><div><strong>${s.all?Math.round(green)+'%':'—'}</strong>Healthy</div></div>
     <div class="ov-key">${legend('In stock',healthy,'#50d6ac','in')}${legend('Low stock',s.low,'#ffbf57','low')}${legend('Out of stock',s.out,'#ff7986','out')}</div></div>
+    ${categoryStockPanel(ps)}
   </section>${stockRanks(ps)}`;
 }
 document.addEventListener('click',e=>{
@@ -273,4 +274,28 @@ function stockRanks(products){
     }).join('')||`<p class="empty">${empty}</p>`}
     <small>${filter==='low'?'Units available / reorder level':'Units available · highest first'}</small></section>`;
   return '<div class="ov-pair">'+chart('Highest stock',high,'all','No positive stock yet.')+chart('Low stock',low,'low','No products below the reorder threshold.')+'</div>';
+}
+
+function categoryStockSplit(products){
+  const groups=new Map();
+  let total=0;
+  for(const p of products){
+    const label=String(p.category||'').trim()||'Uncategorised';
+    const key=label.toLowerCase();
+    if(!groups.has(key))groups.set(key,{label,units:0});
+    groups.get(key).units+=p.stock;
+    total+=p.stock;
+  }
+  return [...groups.values()].sort((a,b)=>b.units-a.units||a.label.localeCompare(b.label))
+    .map(g=>({...g,percent:total?100*g.units/total:0}));
+}
+function categoryStockPanel(products){
+  const rows=categoryStockSplit(products);
+  const palette=['#52d7ce','#91adff','#ffcb72','#d4a5ff','#ff96ab','#a4e47b'];
+  const share=n=>n>0&&n<0.1?'&lt;0.1%':n>99.9&&n<100?'&gt;99.9%':Number(n.toFixed(1))+'%';
+  return `<div class="ov-categories">
+    <h2>Stock by category</h2><p>Share of available units</p>
+    ${rows.length?`<div class="ov-distribution" aria-hidden="true">${rows.map((row,i)=>`<i style="width:${row.percent}%;background:${palette[i%palette.length]}"></i>`).join('')}</div>
+    <ul aria-label="Category quantities and percentages" ${rows.length>5?'tabindex="0"':''}>${rows.map((row,i)=>`<li><span><i style="background:${palette[i%palette.length]}"></i>${esc(row.label)}</span><span>${fmt(row.units)} ${row.units===1?'unit':'units'}</span><strong>${share(row.percent)}</strong></li>`).join('')}</ul>`:'<p>No products yet.</p>'}
+  </div>`;
 }
