@@ -183,3 +183,17 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
   .demo button{padding:0}
   header .actions button{font-size:.875rem;padding-inline:10px}
 }
+
+.pick-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0 16px}
+.pick-tools select{width:auto;max-width:100%;min-width:145px}
+.pick-tools label,.pick-box{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+.pick-tools input[type=checkbox],.pick-box input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--blue);cursor:pointer}
+.pick-tools .actions{flex-basis:100%}
+.pick-tools button:disabled{opacity:.5;cursor:default}
+.pick-tools .pick-delete{color:var(--red);border-color:currentColor}
+.inv-product,.inv-card{position:relative}
+.pick-box{padding:7px;background:var(--surface);border-radius:9px}
+:is(.inv-product,.inv-card)>.pick-box{position:absolute;top:9px;right:9px;z-index:2;box-shadow:0 1px 6px #0002}
+.inv-card:has(.pick-box){padding-top:50px}
+:is(.inv-product,.inv-card):has(.pick-box input:checked){outline:2px solid var(--blue);outline-offset:-2px}
+.inv-table tr:has(.pick-box input:checked) td{background:var(--action-soft)}

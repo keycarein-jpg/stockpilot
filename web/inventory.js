@@ -57,6 +57,7 @@ function saveInventoryPrefs(){
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
+  picking=false; picked.clear(); activeGroup='';
   Object.assign(invFilters,invDefaults);
   if(statusFilter==='eligible')invFilters.eligible='yes';
   else if(statusFilter!=='all')invFilters.status=statusFilter;
@@ -89,6 +90,7 @@ function inventoryRows(){
   if(invRangeError())return [];
   const ranges=invRanges.filter(([, ,lo,hi])=>f[lo]!==''||f[hi]!=='');
   const rows=data.products.filter(p=>{
+    if(activeGroup&&!groupsOf(p).includes(activeGroup))return false;
     if(view==='alerts'&&status(p)==='in')return false;
     if(f.status&&status(p)!==f.status)return false;
     if(f.eligible&&eligible(p)!==(f.eligible==='yes'))return false;
@@ -131,11 +133,11 @@ function invHeader(c,sortable){
 // The overview snapshot always uses its original full set of columns.
 function table(ps,keys=invDefaultColumns.filter(id=>id!=='color'),sortable=false){
   const cols=invColumns.filter(c=>keys.includes(c.id));
-  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
+  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${sortable&&picking?'<th>Pick</th>':''}${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${sortable&&picking?`<td>${pickBox(p)}</td>`:''}${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
 }
 function invCards(rows,keys){
   const cols=invColumns.filter(c=>keys.includes(c.id)&&!['name','actions'].includes(c.id));
-  return `<div class="inv-cards">${rows.map(p=>`<article class="inv-card">
+  return `<div class="inv-cards">${rows.map(p=>`<article class="inv-card">${pickBox(p)}
     ${keys.includes('name')?invProduct(p):''}
     ${cols.length?`<dl>${cols.map(c=>`<div data-field="${c.id}"><dt>${c.label}</dt><dd>${invCell(p,c)}</dd></div>`).join('')}</dl>`:''}
     ${keys.includes('actions')?`<div class="inv-actions">${invColumns.find(c=>c.id==='actions').cell(p)}</div>`:''}
@@ -144,7 +146,7 @@ function invCards(rows,keys){
 
 // This view always shows the same three values, independently of table preferences.
 function invProducts(rows){
-  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">
+  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}
     <div class="inv-picture">
       ${hasProductPhoto(p)?`<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
@@ -243,6 +245,9 @@ function invResults(rows){
   return invPrefs.mode==='cards'?invCards(rows,invPrefs.columns):table(rows,invPrefs.columns,true);
 }
 function inventory(){
+  if(activeGroup&&!groupNames().includes(activeGroup))activeGroup="";
+  const liveSkus=new Set(data.products.map(p=>p.sku));
+  for(const sku of picked)if(!liveSkus.has(sku))picked.delete(sku);
   const rows=inventoryRows();
   const statuses=[['out','Out of stock'],['low','Low stock']];
   if(view!=='alerts')statuses.push(['in','In stock']);
@@ -263,6 +268,7 @@ function inventory(){
     </div>
     ${invAdvanced()}
     <div id="inv-chips">${invChips()}</div>
+    <div id="pick-bar">${pickToolbar(rows)}</div>
     <div id="inv-results">${invResults(rows)}</div>
   </section>`;
 }
@@ -273,6 +279,7 @@ function refreshInventory(keepRow=false){
   $('#inv-count').textContent=invCount(rows);
   $('#inv-n').textContent=invActive().length||'';
   $('#inv-chips').innerHTML=invChips();
+  updatePickBar(rows);
   const oldTable=results.querySelector('.tablewrap');
   const left=oldTable?.scrollLeft||0,top=keepRow?oldTable?.scrollTop||0:0;
   results.innerHTML=invResults(rows);
@@ -406,5 +413,107 @@ document.addEventListener('click',e=>{
   if(row)openBrandInventory(row.dataset.brandOpen,row.dataset.stockKind);
   if(e.target.closest('[data-brand-download]')){
     downloadWorkbook(accountFile('stockpilot-brands.xlsx'),{'Stock by brand':brandSheet()});
+  }
+});
+
+const picked=new Set();
+let picking=false,activeGroup='';
+const groupsOf=p=>Array.isArray(p.inventoryGroups)?p.inventoryGroups.filter(x=>typeof x==='string'&&x):[];
+const groupNames=()=>[...new Set(data.products.flatMap(groupsOf))].sort(invCollator.compare);
+const pickedProducts=()=>data.products.filter(p=>picked.has(p.sku));
+function pickBox(p){
+  return picking?`<label class="pick-box"><input type="checkbox" data-pick-sku="${esc(p.sku)}" aria-label="Select ${esc(p.sku)}" ${picked.has(p.sku)?'checked':''}></label>`:'';
+}
+function pickToolbar(rows){
+  const count=pickedProducts().length,shown=rows.filter(p=>picked.has(p.sku)).length;
+  const groups=groupNames(),disabled=count?'':'disabled';
+  return `<div class="pick-tools">
+    <button class="secondary" data-pick-action="toggle" aria-pressed="${picking}">${picking?'Done':'Select products'}</button>
+    ${groups.length?`<select aria-label="Product group" id="pick-group"><option value="">All groups</option>${invOptions(groups.map(g=>[g,g]),activeGroup)}</select>`:''}
+    ${picking?`<label><input type="checkbox" id="pick-all" ${rows.length&&shown===rows.length?'checked':''} ${rows.length?'':'disabled'}> Select all (${rows.length})</label>
+    <strong aria-live="polite">${count} selected${count>shown?' · '+(count-shown)+' hidden by filters':''}</strong>
+    <button class="inv-link" data-pick-action="clear" ${disabled}>Clear</button>
+    <div class="actions"><button class="secondary" data-pick-action="group" ${disabled}>＋ Create / add to group</button>
+    ${activeGroup?'<button class="secondary" data-pick-action="remove" '+disabled+'>Remove from group</button>':''}
+    <button class="primary" data-pick-action="export" ${disabled}>Export selected (.xlsx)</button>
+    <button class="secondary pick-delete" data-pick-action="delete" ${disabled}>Delete selected</button></div>`:''}
+  </div>`;
+}
+function updatePickBar(rows=inventoryRows()){
+  const bar=$('#pick-bar');if(!bar)return;
+  bar.innerHTML=pickToolbar(rows);
+  const all=$('#pick-all');
+  if(all)all.indeterminate=!all.checked&&rows.some(p=>picked.has(p.sku));
+}
+function selectedSheet(products){
+  return [[...fields.map(f=>f[1]),'Groups','Boxed stock','Loose stock','Status'],
+    ...products.map(p=>[...fields.map(f=>p[f[0]]),groupsOf(p).join(', '),lotTotal(p),unassigned(p),status(p)])];
+}
+function assignGroup(skus,name,remove=false){
+  name=name.trim();
+  if(!name||name.length>80)throw Error('Enter a group name of 1–80 characters.');
+  const group=groupNames().find(g=>g.toLowerCase()===name.toLowerCase())||name;
+  businessTransaction(d=>{
+    for(const p of d.products)if(skus.has(p.sku)){
+      const names=new Set(groupsOf(p));
+      if(remove)names.delete(group);else names.add(group);
+      p.inventoryGroups=[...names];
+    }
+  });
+  return group;
+}
+function deleteReason(p){
+  if(data.orders.some(o=>o.lines.some(l=>l.sku===p.sku)))return 'Linked to an order';
+  if(p.lots.some(l=>l.qty>0))return 'Stock in boxes';
+  return '';
+}
+function deletePicked(products){
+  const allowed=products.filter(p=>!deleteReason(p));
+  if(!allowed.length){toast('All selected items are linked to orders or have boxed stock.');return}
+  const skus=new Set(allowed.map(p=>p.sku));
+  modal('Delete '+allowed.length+' products?',`<p>These products and their ${fmt(allowed.reduce((n,p)=>n+p.stock,0))} remaining units will be permanently removed. Stock history stays available.</p>
+    <div class="tablewrap" style="max-height:280px"><table><thead><tr><th>SKU</th><th>Qty</th><th>Action</th></tr></thead><tbody>${products.map(p=>`<tr><td>${esc(p.sku)}</td><td>${p.stock}</td><td>${deleteReason(p)?'Keep · '+deleteReason(p):'Delete'}</td></tr>`).join('')}</tbody></table></div>`,()=>{
+    if(allowed.some(p=>!data.products.includes(p)||deleteReason(p)))throw Error('Inventory changed. Review again.');
+    businessTransaction(d=>{
+      const batchId='DEL-'+crypto.randomUUID().slice(0,8);
+      for(const p of d.products)if(skus.has(p.sku))d.moves.push({date:new Date().toISOString(),sku:p.sku,type:'Product deleted',delta:-p.stock,after:0,note:p.name,batchId});
+      d.products=d.products.filter(p=>!skus.has(p.sku));
+    });
+    picked.clear();if(!groupNames().includes(activeGroup))activeGroup='';
+    render();toast(allowed.length+' products deleted.');
+  },'Delete '+allowed.length+' permanently');
+}
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='pick-group'){activeGroup=el.value;refreshInventory();return}
+  if(el.id==='pick-all'){
+    for(const p of inventoryRows())el.checked?picked.add(p.sku):picked.delete(p.sku);
+    refreshInventory(true);return;
+  }
+  const sku=el.dataset.pickSku;
+  if(sku!==undefined){el.checked?picked.add(sku):picked.delete(sku);updatePickBar()}
+});
+document.addEventListener('click',e=>{
+  const action=e.target.closest('[data-pick-action]')?.dataset.pickAction;
+  if(!action)return;
+  if(action==='toggle'||action==='clear'){
+    if(action==='toggle')picking=!picking;
+    picked.clear();refreshInventory(true);return;
+  }
+  const products=pickedProducts(),skus=new Set(products.map(p=>p.sku));
+  if(!products.length)return;
+  if(action==='export')return downloadWorkbook(accountFile('selected-products.xlsx'),{Inventory:selectedSheet(products)});
+  if(action==='delete')return deletePicked(products);
+  if(action==='remove'){
+    assignGroup(skus,activeGroup,true);picked.clear();
+    if(!groupNames().includes(activeGroup))activeGroup='';
+    render();return;
+  }
+  if(action==='group'){
+    const names=groupNames();
+    modal('Group '+products.length+' products',`<label class="field">Group name<input required maxlength="80" autocomplete="off" name="groupName" list="pick-names" placeholder="Type a new name or choose an existing group"></label><datalist id="pick-names">${invOptions(names.map(g=>[g,g]),'')}</datalist><p class="note">Products can belong to multiple groups. Quantities stay unchanged.</p>`,fd=>{
+      const group=assignGroup(skus,fd.get('groupName'));picked.clear();activeGroup=group;
+      Object.assign(invFilters,invDefaults);render();toast('Added to '+group);
+    },'Save group');
   }
 });

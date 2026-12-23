@@ -167,4 +167,26 @@ assert.match(posted.moves.at(-1).note,/Test supplier/);
 assert.doesNotMatch(scan.dashboard(), /data-receive/);
 assert.match(scan.orderPage('purchase'), /data-receive>＋ Bulk add \/ receive stock/);
 assert.doesNotMatch(scan.orderPage('sales'), /data-receive/);
+const groupSet=new Set(['NEW-1','NEW-SCAN']);
+scan.assignGroup(groupSet,'Key Covers');
+await scanner.saved();
+cache.clear();
+const grouped=await openCompany('shared');
+const runPick=src=>vm.runInContext(src,grouped.app);
+runPick("view='inventory';picking=true;activeGroup='Key Covers';picked.add('NEW-SCAN')");
+assert.equal(runPick('inventoryRows().length'),2);
+for(const mode of ['table','products','cards']){
+  assert.match(runPick("invPrefs.mode='"+mode+"';invResults(inventoryRows())"),/data-pick-sku="NEW-SCAN"/);
+}
+assert.equal(runPick('selectedSheet(pickedProducts()).length'),2);
+assert.equal(runPick('selectedSheet(pickedProducts())[1][1]'),'NEW-SCAN');
+assert.match(runPick("deleteReason(data.products.find(p=>p.sku==='NEW-1'))"),/order/);
+runPick("picked.add('NEW-1');deletePicked(pickedProducts())");
+assert.equal(grouped.snapshot().products.length,3);
+grouped.submit({});
+await grouped.saved();
+const afterDelete=(await openCompany('shared')).snapshot();
+assert.deepEqual(afterDelete.products.map(p=>p.sku),['SAME-SKU','NEW-1']);
+assert.equal(afterDelete.moves.at(-1).type,'Product deleted');
+assert.equal(afterDelete.products[1].inventoryGroups[0],'Key Covers');
 sqlite.close();
