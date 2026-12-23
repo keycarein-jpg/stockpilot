@@ -518,53 +518,6 @@ document.addEventListener('click',e=>{
   }
 });
 
-function variantSwitch(){
-  return '<label class="variant-switch"><input type="checkbox" name="useVariants" id="variantSwitch"> Add product with variations</label>';
-}
-function variantPanel(){
-  return `<fieldset id="variantPanel" hidden disabled>
-    <div class="panelhead"><h3>Variations</h3><button type="button" class="secondary" data-variant="add">＋ Add variation</button></div>
-    <p class="note">Enter one row per combination. Use a unique SKU and a color or size/model. Leave barcodes blank to generate them. All rows share the product image.</p>
-    <div id="variantRows"></div><p class="red" role="alert" id="variantError"></p>
-  </fieldset>`;
-}
-const variationInputs=[
-  ['sku','SKU','text'],['color','Color','text'],['model','Size / model','text'],['stock','Opening qty','number'],
-  ['salePrice','Selling price (₹)','number'],['costPrice','Cost price (₹)','number'],['barcode','Barcode','text'],['asin','ASIN','text']
-];
-function variationRow(values={}){
-  return '<div class="variation-row">'+variationInputs.map(([key,label,type])=>
-    `<label class="field">${label}<input name="v_${key}" type="${type}" value="${esc(values[key]??(type==='number'?0:''))}" ${key==='sku'||type==='number'?'required':''} ${type==='number'?'min="0" step="'+(key==='stock'?'1':'0.01')+'"':''}></label>`
-  ).join('')+'<button type="button" class="mini" data-variant="remove">Remove</button></div>';
-}
-document.addEventListener('change',e=>{
-  if(e.target.id!=='variantSwitch')return;
-  const enabled=e.target.checked,form=e.target.form,panel=$('#variantPanel'),rows=$('#variantRows');
-  if(enabled&&!rows.children.length){
-    const defaults=Object.fromEntries(variationInputs.map(([key])=>[key,form.elements[key]?.value]));
-    rows.innerHTML=variationRow(defaults)+variationRow({costPrice:defaults.costPrice,salePrice:defaults.salePrice});
-  }
-  for(const [key] of fields){
-    if(['name','brand','category','channel','lead','safety'].includes(key))continue;
-    const input=form.elements[key];
-    input.disabled=enabled;input.closest('label').style.display=enabled?'none':'';
-  }
-  panel.disabled=panel.hidden=!enabled;
-  $('#save').textContent=enabled?'Save variations':'Save';
-});
-document.addEventListener('click',e=>{
-  const button=e.target.closest('[data-variant]');if(!button)return;
-  const rows=$('#variantRows');
-  if(button.dataset.variant==='remove'){
-    if(rows.children.length===1){$('#variantError').textContent='Keep one row or switch off variations.';return}
-    button.closest('.variation-row').remove();
-  }else{
-    const prev=rows.lastElementChild;
-    rows.insertAdjacentHTML('beforeend',variationRow({costPrice:prev.querySelector('[name=v_costPrice]').value,salePrice:prev.querySelector('[name=v_salePrice]').value}));
-    rows.lastElementChild.querySelector('input').focus();
-  }
-  $('#variantError').textContent='';
-});
 function saveVariants(fd){
   const name=fd.get('name').trim(),brand=fd.get('brand').trim();
   if(!name||!brand)throw Error('Enter a product name and brand.');
@@ -586,9 +539,9 @@ function saveVariants(fd){
     const barcode=v.barcode||newWarehouseCode('PR',used);used.add(barcode);
     const stock=Number(v.stock),salePrice=Number(v.salePrice),costPrice=Number(v.costPrice);
     if(!Number.isSafeInteger(stock)||stock<0||![salePrice,costPrice].every(n=>Number.isFinite(n)&&n>=0))fail('Check quantity and prices.');
-    return {sku:v.sku,name:[name,v.model,v.color].filter(Boolean).join(' · '),brand,category:fd.get('category').trim(),
+    return {sku:v.sku,name:fd.getAll('v_itemName')[i]?.trim()||[name,v.model,v.color].filter(Boolean).join(' · '),brand,category:fd.get('category').trim(),
       channel:fd.get('channel'),lead:Number(fd.get('lead')),safety:Number(fd.get('safety')),color:v.color,asin:v.asin,
-      variantFamily:group,variantModel:v.model,inventoryGroups:[group],barcode,stock,costPrice,salePrice,
+      variantFamily:group,variantAttribute:v.model?(fd.getAll('v_kind')[i]||fd.get('attribute')||'Model'):'Color',variantModel:v.model,inventoryGroups:[group],barcode,stock,costPrice,salePrice,
       image:validPhotoLink(image)?image:'',lots:[],orders:0,units:0,bb:0,views:null,oosViews:null,monthlySales:null};
   });
   if(!additions.length)throw Error('Add at least one variation.');
@@ -598,3 +551,125 @@ function saveVariants(fd){
   });
   return additions.length;
 }
+
+function productLayout(a,editing,field){
+  const block=keys=>keys.split(' ').map(key=>field(fields.find(f=>f[0]===key))).join('');
+  return `<div class="product-editor">
+    ${editing?'':'<label class="variant-switch"><input type="checkbox" id="variantSwitch" name="useVariants"> Add product with variations</label>'}
+    <div class="pe-grid pe-main">${block('name brand category')}</div>
+    <fieldset id="singleFields">
+      <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
+      ${editing?'':'<button type="button" class="inv-link" data-pe="single">Generate SKU</button>'}
+    </fieldset>
+    ${editing?'':variantPanel()}
+    <details class="pe-extra"><summary>Product image</summary>${productImageField(a)}</details>
+    <details class="pe-extra"><summary>Fulfilment & reorder settings</summary><div class="pe-grid">${block('channel lead safety')}</div></details>
+    <details id="peMetrics" class="pe-extra"><summary>ASIN, sales & traffic</summary><fieldset class="pe-grid">${block('asin monthlySales orders units bb views oosViews')}</fieldset></details>
+    ${suggestionList()}
+  </div>`;
+}
+const variationInputs=['sku','color','model','stock','salePrice','costPrice','barcode','asin'].map(k=>[k]);
+function variantPanel(){
+  return `<fieldset id="variantPanel" hidden disabled>
+    <h3>Variations</h3>
+    <div class="pe-options">
+      <label class="field">Attribute<select name="attribute" id="peAttribute"><option>Model</option><option>Color</option><option>Size</option></select></label>
+      <label class="field">Options<input name="pendingOptions" id="peOptions" placeholder="SD-01 Nano, SD-01 Pro, SD-X5" autocomplete="off"></label>
+      <button type="button" class="secondary" data-pe="add">＋ Add options</button>
+    </div>
+    <p class="note">Separate options with commas or press Enter. Each option creates one row.</p>
+    <div id="peChips"></div>
+    <div class="panelhead"><h3 id="peCount">Variants (0)</h3><div class="actions">
+      <button type="button" class="inv-link" data-pe="generate">Generate SKUs</button>
+      <button type="button" class="inv-link" data-pe="copy">Copy first row prices</button>
+    </div></div>
+    <div class="pe-table"><div class="pe-line pe-head"><span>Item name</span><span>SKU</span><span>Cost (₹)</span><span>Selling (₹)</span><span>Qty</span></div>
+      <div id="variantRows"></div>
+    </div>
+    <p class="note">Open Details to edit color, size/model, barcode or ASIN. Empty barcodes are generated on save.</p>
+    <p class="red" id="variantError" role="alert"></p>
+  </fieldset>`;
+}
+function skuProposal(text,used){
+  const base=text.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'')||'ITEM';
+  let sku=base,n=1;
+  while(used.has(sku))sku=base+'-'+(++n);
+  used.add(sku);return sku;
+}
+function peValues(text){
+  return [...new Set(text.split(/[,;\n\t]+/).map(v=>v.trim()).filter(Boolean))];
+}
+function peRow(option,attribute,values){
+  const input=(key,label,type='text')=>`<label><span>${label}</span><input aria-label="${label}" name="v_${key}" type="${type}" value="${esc(values[key]??'')}" ${type==='number'?'min="0" required step="'+(key==='stock'?'1':'0.01')+'"':''} ${['itemName','sku'].includes(key)?'required':''}></label>`;
+  return `<div class="pe-row" data-option="${esc(option)}" data-attribute="${attribute}">
+    <input type="hidden" name="v_kind" value="${attribute}"><div class="pe-line">${input('itemName','Item name')}${input('sku','SKU')}${input('costPrice','Cost (₹)','number')}${input('salePrice','Selling (₹)','number')}${input('stock','Qty','number')}
+    <button type="button" class="iconbtn" data-pe="remove" aria-label="Remove ${esc(option)}">×</button></div>
+    <details><summary>Details · ${esc(option)}</summary><div class="pe-detail">${input('color','Color')}${input('model','Size / model')}${input('barcode','Barcode')}${input('asin','ASIN')}</div></details>
+  </div>`;
+}
+function peUsed(){return new Set([...data.products.map(p=>p.sku),...barcodeEntries().map(b=>b.code)])}
+function peRefresh(){
+  const rows=[...$('#variantRows').children];
+  $('#peChips').innerHTML=rows.map((r,i)=>`<button type="button" data-pe="remove" data-index="${i}" aria-label="Remove ${esc(r.dataset.option)}">${esc(r.dataset.option)} ×</button>`).join('');
+  $('#peCount').textContent='Variants ('+rows.length+')';
+  $('#variantError').textContent='';
+}
+function peAdd(){
+  const box=$('#peOptions'),attr=$('#peAttribute').value,rows=$('#variantRows'),used=peUsed();
+  const f=$('#form').elements,base=f.namedItem('name').value.trim();
+  if(!base){$('#variantError').textContent='Enter a product name first.';f.namedItem('name').focus();return}
+  const options=peValues(box.value);
+  if(!options.length){box.focus();return}
+  const existing=new Set([...rows.children].map(r=>r.dataset.attribute+'|'+r.dataset.option.toLowerCase()));
+  for(const input of rows.querySelectorAll('[name=v_sku]'))used.add(input.value);
+  for(const option of options){
+    const key=attr+'|'+option.toLowerCase();
+    if(existing.has(key))continue;
+    existing.add(key);
+    const color=attr==='Color'?option:f.color.value.trim(),model=attr==='Color'?'':option;
+    const itemName=[base,model,color].filter(Boolean).join(' · ');
+    const sku=skuProposal([f.sku.value.trim()||base,model,color].filter(Boolean).join('-'),used);
+    rows.insertAdjacentHTML('beforeend',peRow(option,attr,{itemName,sku,color,model,
+      stock:f.stock.value||0,costPrice:f.costPrice.value||0,salePrice:f.salePrice.value||0}));
+  }
+  box.value='';peRefresh();box.focus();
+}
+document.addEventListener('change',e=>{
+  if(e.target.id==='peAttribute')$('#peOptions').placeholder=({Model:'SD-01 Nano, SD-01 Pro',Color:'Black, Blue, Red',Size:'S, M, L'})[e.target.value];
+  if(e.target.id!=='variantSwitch')return;
+  const on=e.target.checked;
+  $('#singleFields').hidden=$('#singleFields').disabled=on;
+  $('#peMetrics').hidden=$('#peMetrics fieldset').disabled=on;
+  $('#variantPanel').hidden=$('#variantPanel').disabled=!on;
+  $('#save').textContent=on?'Save variations':'Save product';
+});
+document.addEventListener('keydown',e=>{
+  if(e.target.id==='peOptions'&&e.key==='Enter'){e.preventDefault();peAdd()}
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-pe]');if(!b)return;
+  const action=b.dataset.pe,form=$('#form').elements,rows=$('#variantRows');
+  if(action==='single'){
+    if(!form.sku.value||confirm('Replace the current SKU?'))form.sku.value=skuProposal([form.namedItem('name').value,form.color.value].join('-'),peUsed());
+    return;
+  }
+  if(action==='add')return peAdd();
+  if(action==='remove'){(b.closest('.pe-row')||rows.children[Number(b.dataset.index)]).remove();peRefresh();return}
+  if(!rows.children.length){$('#variantError').textContent='Add options first.';return}
+  if(action==='copy'&&confirm('Apply the first row’s cost and selling prices to every variant?')){
+    for(const k of ['costPrice','salePrice']){
+      const inputs=rows.querySelectorAll('[name=v_'+k+']');
+      inputs.forEach(i=>i.value=inputs[0].value);
+    }
+  }
+  if(action==='generate'){
+    const used=peUsed(),inputs=[...rows.querySelectorAll('[name=v_sku]')];
+    const blanks=inputs.some(i=>!i.value.trim());
+    if(!blanks&&!confirm('Regenerate all variant SKUs from item names?'))return;
+    if(blanks)inputs.forEach(i=>used.add(i.value.trim()));
+    for(const i of inputs)if(!blanks||!i.value.trim())i.value=skuProposal(i.closest('.pe-row').querySelector('[name=v_itemName]').value,used);
+  }
+});
+document.addEventListener('invalid',e=>{
+  const section=e.target.closest('.product-editor details');if(section)section.open=true;
+},true);

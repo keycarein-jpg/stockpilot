@@ -192,10 +192,42 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 
 .variant-switch{display:flex;align-items:center;gap:10px;padding:12px;background:var(--action-soft);color:var(--action-ink);border-radius:10px;cursor:pointer;font-weight:600;margin-bottom:16px}
 .variant-switch input{width:19px;height:19px;accent-color:var(--blue)}
-#dlg:has(#variantSwitch:checked){width:min(900px,95vw)}
-#variantPanel{border:0;margin:16px 0;padding:0;min-width:0}
-#variantPanel .panelhead{gap:8px;flex-wrap:wrap;margin:0}
-.variation-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;margin-top:12px}
-.variation-row button{justify-self:start;color:var(--red)}
-.variation-row input{width:100%;min-width:0}
-@media(max-width:680px){.variation-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#dlg:has(.product-editor){width:min(800px,96vw);padding:0 22px;background:var(--surface);color:var(--ink)}
+#dlg:has(#variantSwitch:checked){width:min(1120px,96vw)}
+#dlg:has(.product-editor) :is(.modalhead,.modalactions){position:sticky;z-index:3;background:var(--surface);padding:14px 0}
+#dlg:has(.product-editor) .modalhead{top:0;border-bottom:1px solid var(--line)}
+#dlg:has(.product-editor) .modalactions{bottom:0;border-top:1px solid var(--line)}
+.product-editor{container-type:inline-size}
+.product-editor fieldset{min-width:0;border:0;padding:0;margin:14px 0}
+.product-editor [hidden]{display:none!important}
+.product-editor :is(input:not([type=checkbox]),select){width:100%;min-width:0;padding:9px 10px;font-size:.9rem}
+.product-editor label{min-width:0}
+.pe-grid,.pe-options,.pe-detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pe-main{grid-template-columns:2fr 1fr 1fr}
+.pe-main .wide{grid-column:auto}
+#singleFields .inv-link{margin-top:9px}
+.pe-extra{border-top:1px solid var(--line);padding:13px 0}
+.product-editor summary{font-weight:600;cursor:pointer;font-size:.9rem}
+#variantPanel{border:1px solid var(--line);padding:16px;border-radius:12px}
+#variantPanel h3{font-size:1rem;margin:0 0 12px}
+#variantPanel .panelhead{flex-wrap:wrap;margin:16px 0 10px;gap:10px}
+#variantPanel .panelhead h3{margin:0}
+.pe-options{grid-template-columns:1fr 2.5fr auto;align-items:end}
+#peChips{display:flex;gap:6px;flex-wrap:wrap}
+#peChips button{background:var(--action-soft);color:var(--action-ink);padding:6px 10px;font-size:.85rem;overflow-wrap:anywhere}
+.pe-line{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) 1fr 1fr .75fr 30px;align-items:center;gap:8px}
+.pe-head,.pe-row summary{background:var(--bg);font-size:.8rem;font-weight:600;color:var(--control-ink);padding:9px;border-radius:6px}
+.pe-row{padding:9px 0;border-bottom:1px solid var(--line)}
+.pe-row summary{margin-top:7px;padding:5px 9px;font-weight:500}
+.pe-line label span{display:none}
+.pe-detail{grid-template-columns:repeat(4,minmax(0,1fr));font-size:.8rem;padding:10px 0}
+#variantError{position:sticky;bottom:70px;background:var(--surface)}
+@container (max-width:740px){
+  .pe-grid,.pe-detail,.pe-options,.pe-line{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pe-main .wide,.pe-options label:last-of-type,.pe-line label:first-child{grid-column:1/-1}
+  .pe-options label:first-child{grid-column:1/-1}
+  .pe-head{display:none}
+  .pe-line label span{display:block;font-size:.8rem;margin-bottom:4px}
+  .pe-row .iconbtn{align-self:end;justify-self:end}
+  #variantPanel{padding:10px}
+}
