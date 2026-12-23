@@ -164,4 +164,7 @@ const posted=scanner.snapshot();
 assert.equal(posted.products[1].stock,14);
 assert.equal(posted.products[2].barcode,'NEW-SCAN');
 assert.match(posted.moves.at(-1).note,/Test supplier/);
+assert.doesNotMatch(scan.dashboard(), /data-receive/);
+assert.match(scan.orderPage('purchase'), /data-receive>＋ Bulk add \/ receive stock/);
+assert.doesNotMatch(scan.orderPage('sales'), /data-receive/);
 sqlite.close();
