@@ -174,3 +174,8 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 #receiptReview h3{margin:14px 0 4px}
 #dlg:has(#receiptReview){width:min(740px,95vw)}
 #save:disabled{opacity:.52;cursor:default}
+.item-scanner{background:var(--action-soft);padding:14px;border-radius:12px;margin:12px 0}
+#itemCode{flex:1 1 190px;min-width:0}
+#itemVideo{display:block;width:100%;max-height:230px;margin:10px auto}
+#itemResult:not(:empty){padding-top:10px;overflow-wrap:anywhere}
+[data-page=contacts] .panelhead{flex-wrap:wrap;gap:12px}

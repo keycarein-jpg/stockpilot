@@ -95,7 +95,7 @@ function planReceipt(text,warehouse,reference){
   });
   return {items,warehouse,ref,account:selectedAccount};
 }
-function postReceipt(plan){
+function postReceipt(plan,supplier=null){
   const {items,warehouse,ref,account}=plan;
   if(account!==selectedAccount)throw Error('Company changed. Review again.');
   const batchId='IN-'+crypto.randomUUID().slice(0,8).toUpperCase();
@@ -105,26 +105,48 @@ function postReceipt(plan){
       let p=known.get(line.sku);
       if(line.product){if(p)throw Error('Product already exists. Review again.');p=structuredClone(line.product);d.products.push(p)}
       if(!p||p.stock!==line.before)throw Error('Stock changed. Review again.');
-      moveStock(p,whToken(warehouse),'Stock in',line.qty,(line.product?'New product':'Bulk receipt')+(ref?' · '+ref:''));
-      Object.assign(d.moves.at(-1),{batchId,receiptRef:ref,before:line.before});
+      moveStock(p,whToken(warehouse),'Stock in',line.qty,(supplier?supplier.name+' · ':'')+(line.product?'New product':'Bulk receipt')+(ref?' · '+ref:''));
+      Object.assign(d.moves.at(-1),{batchId,receiptRef:ref,before:line.before,contactId:supplier?.id||null});
     }
   });
   return batchId;
 }
-function receiveProducts(){
-  modal('Bulk add / receive stock',`
-    <p>Paste Excel rows or upload CSV. Existing SKUs keep their details and gain the quantity received. New SKUs need a name. For existing items, you can paste just SKU and Qty.</p>
-    <div class="fields"><label class="field">Receive into<select name="dest">${warehouseOptions()}</select></label>
-    <label class="field">Receipt reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
+function receiveProducts(mode=''){
+  const contacts=mode?data.contacts:[];
+  if(mode&&!contacts.length){toast('Add a customer or supplier first.');return}
+  const options=contacts.flatMap(c=>['Supplier','Customer'].filter(role=>c.type===role||c.type==='Both').map(role=>({c,role})));
+  const selection=()=>options[$('#itemPartner')?.value];
+  const selling=()=>selection()?.role==='Customer';
+  function prepare(raw,dest,ref){
+    if(mode&&!selection())throw Error('Choose a customer or supplier.');
+    const plan=planReceipt(raw,dest,selling()?'':ref);
+    if(selling()&&plan.items.some(i=>i.product))throw Error('Use existing SKUs for a sales order.');
+    return plan;
+  }
+  modal(mode?'Scan or bulk add items':'Bulk add / receive stock',`
+    ${mode?'<label class="field">Supplier / customer<select id="itemPartner" required>'+(options.length>1?'<option value="">Choose contact and action</option>':'')+options.map(({c,role},i)=>'<option value="'+i+'">'+esc(c.name)+' · '+(role==='Customer'?'Sales order':'Receive stock')+' · '+esc(c.phone||c.email||'')+'</option>').join('')+'</select></label>':''}
+    <div class="item-scanner">
+      <div class="actions"><input id="itemCode" aria-label="Scan barcode or SKU" placeholder="Barcode or SKU" autocomplete="off"><button type="button" class="primary" id="itemAdd">Add scan</button><button type="button" class="secondary" id="itemCamera">Camera</button></div>
+      <div id="itemArea" hidden><video id="itemVideo" muted playsinline></video><button type="button" class="secondary" id="itemStop">Stop camera</button></div>
+      <div id="itemResult" role="status"></div>
+    </div>
+    <p>Paste Excel rows or upload CSV. Supplier receipts add stock. New products need a name. Customer orders use existing SKUs and deduct stock when shipped. For existing items, you can paste just SKU and Qty.</p>
+    <div class="fields"><label class="field">Warehouse<select name="dest">${warehouseOptions()}</select></label>
+    <label class="field">Reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
     <p><button type="button" class="secondary" id="receiptTemplate">Download CSV template</button></p>
     <label class="field">Upload CSV or TSV<input id="receiptFile" type="file" accept=".csv,.tsv,.txt"></label>
     <label class="field">SKU · Product name · Qty · Brand · Color · Barcode · Category · ASIN
     <textarea class="bulk-paste" name="receiptRows" rows="5" placeholder="SKU-01,Black cover,15&#10;SKU-02,,20"></textarea></label>
     <div id="receiptReview" aria-live="polite"></div>`,fd=>{
       try{
-        const plan=planReceipt(fd.get('receiptRows'),fd.get('dest'),fd.get('receipt'));
+        const plan=prepare(fd.get('receiptRows'),fd.get('dest'),fd.get('receipt'));
         if(!reviewed||JSON.stringify(plan.items.map(i=>[i.sku,i.before,!!i.product,i.qty]))!==reviewed)throw Error('Review the updated quantities first.');
-        const id=postReceipt(plan);go('movements');toast('Stock received · '+id);
+        if(selling()){
+          const buyer=selection().c;
+          $('#dlg').addEventListener('close',()=>fillSale(plan,buyer,fd.get('receipt')),{once:true});
+          return;
+        }
+        const id=postReceipt(plan,selection()?.c);go('movements');toast('Stock received · '+id);
       }catch(e){reviewed=null;save.disabled=true;review.innerHTML='<p class="red">'+esc(e.message)+'</p>';throw e}
     },'Confirm receipt');
   const form=$('#form'),review=$('#receiptReview'),save=$('#save'),file=$('#receiptFile');
@@ -132,16 +154,81 @@ function receiveProducts(){
   function preview(){
     save.disabled=true;reviewed=null;
     try{
-      const {items,warehouse}=planReceipt(form.elements.receiptRows.value,form.elements.dest.value,form.elements.receipt.value);
+      const {items,warehouse}=prepare(form.elements.receiptRows.value,form.elements.dest.value,form.elements.receipt.value);
       reviewed=JSON.stringify(items.map(i=>[i.sku,i.before,!!i.product,i.qty]));
-      review.innerHTML='<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">Receiving into '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>SKU / Product</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
+      review.innerHTML=selling()?'<h3>Sales order · '+items.length+' SKUs</h3><p>Review prices next. Stock changes on shipment.</p><div class="tablewrap"><table><tr><th>Product</th><th>Qty</th></tr>'+items.map(i=>'<tr><td>'+esc(i.sku+' · '+i.name)+'</td><td>'+i.qty+'</td></tr>').join('')+'</table></div>':'<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">Receiving into '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>SKU / Product</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
       save.disabled=false;
     }catch(e){review.innerHTML='<p class="red">'+esc(e.message)+'</p>'}
   }
   save.disabled=true;
-  $('#dlg').addEventListener('close',()=>{save.disabled=false},{once:true});
+  attachItemScanner(form,preview,selling,mode);
+  if(mode)$('#itemPartner').onchange=()=>{save.textContent=selling()?'Review sales order':'Confirm receipt';preview()};
+  if(selling())save.textContent='Review sales order';
+  $('#dlg').addEventListener('close',()=>{stopCamera();save.disabled=false},{once:true});
   for(const n of ['receiptRows','dest','receipt'])form.elements[n].oninput=preview;
-  file.onchange=async()=>{const f=file.files[0];if(!f)return;save.disabled=true;try{const text=await f.text();if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch{review.textContent='Could not read file. Paste the rows instead.'}};
+  file.onchange=async()=>{const f=file.files[0];if(!f)return;if(form.elements.receiptRows.value.trim()&&!confirm('Replace current rows with the selected file?')){file.value='';return}save.disabled=true;try{const text=await f.text();if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch{review.textContent='Could not read file. Paste the rows instead.'}};
   $('#receiptTemplate').onclick=()=>download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],[]));
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-receive]'))receiveProducts()});
+
+function fillSale(plan,buyer,reference){
+  orderModal('sales');
+  const f=$('#form').elements;
+  f.contact.value=buyer.id;
+  f.warehouse.value=plan.warehouse;
+  f.reference.value=reference;
+  plan.items.forEach(({sku,qty},index)=>{
+    if(index)$('#orderLines').insertAdjacentHTML('beforeend',orderLineMarkup('sales'));
+    const id=index+1;
+    f['item_'+id].value=sku;
+    f['qty_'+id].value=qty;
+    f['price_'+id].value=data.products.find(p=>p.sku===sku).salePrice||0;
+  });
+}
+
+function addScanRow(raw,code,sale=false,newName=''){
+  const hit=barcodeEntries().find(x=>x.code===code);
+  const p=hit?.p||data.products.find(x=>x.sku===code);
+  const items=raw.trim()?planReceipt(raw,MAIN,'').items:[];
+  const prior=items.find(i=>i.sku===(p?.sku||code)||i.product?.barcode===code);
+  if(prior)prior.qty++;
+  else if(p)items.push({sku:p.sku,name:p.name,qty:1});
+  else if(sale)throw Error('Unknown barcode. Select an existing product for sales.');
+  else if(!newName)return null;
+  else items.push({sku:code,name:newName,qty:1,product:{barcode:code}});
+  return csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],
+    items.map(({sku,name,qty,product:q})=>[sku,name,qty,q?.brand,q?.color,q?.barcode,q?.category,q?.asin]));
+}
+function attachItemScanner(form,preview,selling,mode){
+  const input=$('#itemCode'),rows=form.elements.receiptRows,result=$('#itemResult');
+  const report=text=>{result.textContent=text};
+  function add(code,name=''){
+    code=code.trim();
+    if(!code)return report('Scan a barcode or enter a SKU.');
+    if(mode&&!$('#itemPartner').value)return report('Select a supplier or customer first.');
+    try{
+      const next=addScanRow(rows.value,code,selling(),name);
+      if(next===null){
+        input.value=code;
+        result.innerHTML='<label class="field">New product · scanned code will be its SKU and barcode<input id="newScanName" placeholder="Product name"></label><button type="button" class="secondary">Add new item</button>';
+        const field=$('#newScanName');
+        const confirmNew=()=>{if(field.value.trim())add(code,field.value.trim());else field.focus()};
+        result.querySelector('button').onclick=confirmNew;
+        field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();confirmNew()}};
+        field.focus();return;
+      }
+      rows.value=next;preview();report('Added 1 unit · '+code);input.value='';input.focus();
+    }catch(e){report(e.message);input.select()}
+  }
+  input.oninput=()=>report('');
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add(input.value)}};
+  $('#itemAdd').onclick=()=>add(input.value);
+  $('#itemCamera').onclick=()=>startCamera(add,report);
+  $('#itemStop').onclick=stopCamera;
+  if(mode==='scan')input.focus();
+  if(mode==='bulk')rows.focus();
+}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-items]');
+  if(button)receiveProducts(button.dataset.items);
+});
