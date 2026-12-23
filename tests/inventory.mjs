@@ -183,3 +183,15 @@ context.confirm = msg => {
 run("importText('SKU,Brand,Stock\\nC1,New,32',true)");
 assert.equal(run('JSON.stringify(data)'),beforeGroups);
 console.log('Brand summary, filters, Excel rows, original inventory and cancelled imports passed');
+
+run(`data.orders=[
+ {type:'sales',date:'2026-12-22',lines:[{qty:10,fulfilled:4,returned:1,price:150}]},
+ {type:'sales',date:'2026-12-22',cancelled:true,lines:[{qty:8,fulfilled:0,price:100}]},
+ {type:'purchase',date:'2026-11-01',lines:[{qty:3,fulfilled:3,price:60}]}
+]`);
+assert.deepEqual({...run("orderSummary('sales',7,new Date(2026,11,23))")},{count:1,value:1500,pending:1,remaining:6,processed:4,returns:1});
+assert.equal(run("orderSummary('purchase',7,new Date(2026,11,23)).count"),0);
+assert.equal(run("orderSummary('purchase').value"),180);
+assert.equal(run("orderSummary('sales',1,new Date(2026,11,23)).count"),0);
+assert.match(run("dashboard()"),/Warehouse stock/);
+assert.doesNotMatch(run("data=normalizeWorkspace({products:[],moves:[]});dashboard()"),/NaN|Infinity/);

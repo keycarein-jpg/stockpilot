@@ -8,7 +8,7 @@ function toast(msg){let t=$('#toast');t.textContent=msg;t.style.display='block';
 const reorder=p=>Math.ceil((p.monthlySales===null||p.monthlySales===undefined?p.units/15:p.monthlySales/30)*p.lead+p.safety), status=p=>p.stock===0?'out':p.stock<=reorder(p)?'low':'in', eligible=p=>p.orders>=5&&p.bb>30;
 const badge=p=>'<span class="badge '+({out:'red',low:'orange',in:'green'}[status(p)])+'">'+({out:'Out of stock',low:'Low stock',in:'In stock'}[status(p)])+'</span>';
 const stats=()=>{let ps=data.products, eligiblePs=ps.filter(eligible), known=eligiblePs.length>0&&eligiblePs.every(p=>p.views!==null&&p.oosViews!==null), views=eligiblePs.reduce((s,p)=>s+(p.views||0),0), oos=eligiblePs.reduce((s,p)=>s+(p.oosViews||0),0);return {all:ps.length,out:ps.filter(p=>status(p)==='out').length,low:ps.filter(p=>status(p)==='low').length,units:ps.reduce((s,p)=>s+p.stock,0),eligible:eligiblePs.length,rate:known&&views>0?oos/views*100:null,views,oos}}
-const titles={settings:['Appearance','Your changes are visible here before you save them to this workspace.'],dashboard:['Inventory overview','Monitor your products and stay ahead of stockouts.'],inventory:['All inventory','Search and manage every SKU and ASIN.'],alerts:['Stock alerts','Prioritize out-of-stock and low-stock items.'],lots:['Boxes & lots','Assign quantities to physical boxes, lot numbers and barcode labels.'],scan:['Bulk stock transactions','Scan or select multiple products and process stock movements together.'],movements:['Stock movements','Track every stock adjustment across your products.'],reports:['Reports & backup','Import, export and protect your inventory records.'],contacts:['Customers & suppliers','Manage your business contacts.'],purchase:['Purchase orders','Order stock and record receipts.'],sales:['Sales orders','Ship orders and manage customer returns.'],warehouses:['Warehouses','Track physical stock across locations.'],transfers:['Stock transfers','Transfer stock between warehouses.'],integrations:['Cloud & integrations','Manage cloud synchronization and marketplace imports.']};
+const titles={settings:['Appearance','Your changes are visible here before you save them to this workspace.'],dashboard:['Business overview','Stock, orders and activity across all warehouses.'],inventory:['All inventory','Search and manage every SKU and ASIN.'],alerts:['Stock alerts','Prioritize out-of-stock and low-stock items.'],lots:['Boxes & lots','Assign quantities to physical boxes, lot numbers and barcode labels.'],scan:['Bulk stock transactions','Scan or select multiple products and process stock movements together.'],movements:['Stock movements','Track every stock adjustment across your products.'],reports:['Reports & backup','Import, export and protect your inventory records.'],contacts:['Customers & suppliers','Manage your business contacts.'],purchase:['Purchase orders','Order stock and record receipts.'],sales:['Sales orders','Ship orders and manage customer returns.'],warehouses:['Warehouses','Track physical stock across locations.'],transfers:['Stock transfers','Transfer stock between warehouses.'],integrations:['Cloud & integrations','Manage cloud synchronization and marketplace imports.']};
 function go(v,f='all'){stopCamera();view=v;query='';resetInventory(f);render()}
 function render(){
  applyAppearance(data.appearance);
@@ -17,7 +17,98 @@ function render(){
  $('#appearanceLink').setAttribute('aria-current',view==='settings'?'page':'false');
  let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])()}
 function stat(label,val,sub,cls='',icon='▤'){return '<div class="stat"><div class="top">'+label+'<span class="symbol">'+icon+'</span></div><strong class="'+cls+'">'+val+'</strong><small>'+sub+'</small></div>'}
-function dashboard(){let s=stats(), total=s.all||1, healthy=s.all-s.out-s.low, urgent=data.products.filter(p=>status(p)!=='in').sort((a,b)=>Number(eligible(b))-Number(eligible(a))||a.stock-b.stock||b.views-a.views).slice(0,3);return '<div class="actions receipt-actions"><button class="secondary" data-act="view" data-val="sales">Sales orders</button><button class="secondary" data-act="view" data-val="movements">Stock history</button></div><div class="stats">'+stat('Total products',fmt(s.all),fmt(s.units)+' available units','','<svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"/></svg>')+stat('Out of stock',fmt(s.out),'SKUs with zero stock','red','<svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L2 21h20z M12 10v4 M12 17v.2"/></svg>')+stat('Low stock',fmt(s.low),'At or below reorder level','orange','<svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l7 7 4-4 7 9 M15 17h6v-6"/></svg>')+stat('Out of Stock %',s.rate===null?'—':s.rate.toFixed(1)+'%',s.rate===null?'Historical views needed':s.eligible+' eligible offers','', '<svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5 M10 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M20 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>')+'</div>'+brandDashboard()+'<div class="twocol"><section class="panel"><div class="panelhead"><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Stock health</h2><button class="mini" data-act="view" data-val="inventory">View inventory</button></div><div class="metric">'+(s.all?Math.round(healthy/s.all*100):0)+'% <small>healthy SKUs</small></div><div class="bar"><div style="width:'+healthy/total*100+'%;background:#33a477"></div><div style="width:'+s.low/total*100+'%;background:#f0b14b"></div><div style="width:'+s.out/total*100+'%;background:#e66775"></div></div><div class="legend"><span><i class="dot" style="background:#33a477"></i>Healthy <b>'+healthy+'</b></span><span><i class="dot" style="background:#f0b14b"></i>Low <b>'+s.low+'</b></span><span><i class="dot" style="background:#e66775"></i>Out <b>'+s.out+'</b></span></div><p class="note">Amazon-style OOS % uses eligible offers and supplied historical out-of-stock views, not current zero-stock count.</p></section><section class="panel"><div class="panelhead"><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-3 8h18c-1-2-3-3-3-8 M10 20q2 3 4 0"/></svg>Restock priorities</h2><button class="mini" data-act="view" data-val="alerts">All alerts</button></div>'+(urgent.length?urgent.map(p=>'<div class="alertline">'+productPhoto(p)+'<div><strong>'+esc(p.name)+'</strong><small>'+esc(p.sku)+' · '+p.stock+' units left</small></div>'+badge(p)+'</div>').join(''):'<p class="empty">No current stock alerts.</p>')+'</section></div>'+charts()+'<section class="panel"><div class="panelhead"><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"/></svg>Inventory snapshot</h2><button class="secondary" data-act="view" data-val="inventory">Manage inventory</button></div>'+table(data.products.slice(0,8))+'</section>'}
+let overviewDays=0;
+function orderSummary(type,days=0,now=new Date()){
+  const local=new Date(now.getTime()-now.getTimezoneOffset()*60000);
+  local.setUTCDate(local.getUTCDate()-days+1);
+  const since=local.toISOString().slice(0,10);
+  const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const orders=data.orders.filter(o=>o.type===type&&!o.cancelled&&(!days||(o.date>=since&&o.date<=today)));
+  const result={count:orders.length,value:0,pending:0,remaining:0,processed:0,returns:0};
+  for(const o of orders){
+    result.value+=orderValue(o);
+    if(o.lines.some(l=>l.fulfilled<l.qty))result.pending++;
+    for(const l of o.lines){
+      result.remaining+=l.qty-l.fulfilled;
+      result.processed+=l.fulfilled;
+      result.returns+=l.returned||0;
+    }
+  }
+  return result;
+}
+function ovLink(to,label){return `<button class="inv-link" data-act="view" data-val="${to}">${label}</button>`}
+function ovOrders(){
+  return ['sales','purchase'].map(type=>{
+    const sale=type==='sales',o=orderSummary(type,overviewDays);
+    return `<section class="panel ov-order"><div class="panelhead"><h2>${sale?'Sales orders':'Purchase orders'}</h2>${ovLink(type,'View all')}</div>
+    <strong class="ov-amount">${money(o.value)}</strong><small>${fmt(o.count)} orders · ${fmt(o.pending)} pending</small>
+    <div class="ov-split"><span>${sale?'To ship':'To receive'}<b>${fmt(o.remaining)} units</b></span><span>${sale?'Shipped':'Received'}<b>${fmt(o.processed)} units</b></span>${sale?'<span>Returned<b>'+fmt(o.returns)+' units</b></span>':''}</div></section>`;
+  }).join('');
+}
+document.addEventListener('change',e=>{
+  if(e.target.id!=='ov-period')return;
+  overviewDays=Number(e.target.value);
+  $('#ov-orders').innerHTML=ovOrders();
+});
+function ovHero(s){
+  const ps=data.products,healthy=s.all-s.low-s.out;
+  const green=100*healthy/(s.all||1),amber=100*(healthy+s.low)/(s.all||1);
+  const value=key=>ps.reduce((a,p)=>a+p.stock*(p[key]||0),0);
+  const missing=ps.filter(p=>p.stock&&(!p.costPrice||!p.salePrice)).length;
+  const legend=(label,count,color,filter)=>`<button data-ov-status="${filter}"><i style="background:${color}"></i>${label}<b>${fmt(count)}</b></button>`;
+  return `<section class="ov-hero">
+    <div><div class="ov-label">Available stock · ${fmt(s.all)} SKUs</div>
+    <div class="ov-total">${fmt(s.units)} <span>units</span></div>
+    <div class="ov-split"><span>Stock at cost<b>${money(value('costPrice'))}</b></span><span>At selling price<b>${money(value('salePrice'))}</b></span></div>
+    ${missing?'<small>'+fmt(missing)+' stocked SKUs have a zero or missing price.</small>':''}</div>
+    <div class="ov-health"><div class="ov-ring" style="--ring:${s.all?'conic-gradient(#50d6ac 0 '+green+'%,#ffbf57 '+green+'% '+amber+'%,#ff7986 '+amber+'% 100%)':'#455675'}"><div><strong>${s.all?Math.round(green)+'%':'—'}</strong>Healthy</div></div>
+    <div class="ov-key">${legend('In stock',healthy,'#50d6ac','in')}${legend('Low stock',s.low,'#ffbf57','low')}${legend('Out of stock',s.out,'#ff7986','out')}</div></div>
+  </section>`;
+}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-ov-status]');
+  if(button)go('inventory',button.dataset.ovStatus);
+});
+function ovLocations(s){
+  const boxes=data.products.reduce((n,p)=>n+lotTotal(p),0);
+  return `<section class="panel"><div class="panelhead"><h2>Warehouse stock</h2>${ovLink('warehouses','View all')}</div>
+  <div class="ov-scroll">${data.warehouses.map(w=>{
+    const qty=data.products.reduce((n,p)=>n+warehouseStock(p,w.id),0);
+    return `<div class="ov-location"><div><span>${esc(w.name)}</span><b>${fmt(qty)} units</b></div><div class="ov-track"><i style="width:${100*qty/(s.units||1)}%"></i></div></div>`;
+  }).join('')}</div>
+  <div class="ov-split"><span>Boxed<b>${fmt(boxes)}</b></span><span>Loose<b>${fmt(s.units-boxes)}</b></span><span>Transfers<b>${fmt(data.transfers.length)}</b></span></div></section>`;
+}
+function ovActivity(){
+  return `<section class="panel"><div class="panelhead"><h2>Recent movements</h2>${ovLink('movements','Stock history')}</div>
+    ${data.moves.slice(-5).reverse().map(m=>`<div class="ov-move"><div><strong>${esc(m.sku)}</strong><small>${esc(m.type)} · ${esc(new Date(m.date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))}</small></div><b class="${m.delta>0?'green':m.delta<0?'red':''}">${m.delta>0?'+':''}${fmt(m.delta)}</b></div>`).join('')||'<p class="empty">No stock movements recorded yet.</p>'}</section>`;
+}
+function dashboard(){
+  const s=stats(),urgent=data.products.filter(p=>status(p)!=='in').sort((a,b)=>a.stock-b.stock||reorder(b)-reorder(a)).slice(0,5);
+  const contacts=kind=>data.contacts.filter(c=>c.type===kind||c.type==='Both').length;
+  const icons={inventory:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10',alerts:'M12 3L2 21h20z M12 10v4 M12 17v.2',contacts:'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 20a7 6 0 0 1 14 0 M17 5q6 3 0 6 M18 14q4 1 4 6',reports:'M3 3v18h18 M8 16v-5 M13 16V5 M18 16V8'};
+  const tile=(to,label,value,detail)=>`<button class="ov-tile" data-act="view" data-val="${to}"><svg class="sp-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${icons[to]}"/></svg> ${label}<strong>${value}</strong><small>${detail}</small></button>`;
+  return `<div class="ov-wrap">
+    ${ovHero(s)}
+    <div class="ov-tiles">
+      ${tile('inventory','Products',fmt(s.all),fmt(brandSummary().length)+' brands')}
+      ${tile('alerts','Restock alerts',fmt(s.low+s.out),fmt(s.out)+' out of stock')}
+      ${tile('contacts','Contacts',fmt(data.contacts.length),contacts('Customer')+' customers · '+contacts('Supplier')+' suppliers')}
+      ${tile('reports','Amazon OOS rate',s.rate===null?'—':s.rate.toFixed(1)+'%',s.rate===null?'Needs eligible views':fmt(s.eligible)+' eligible offers')}
+    </div>
+    <div class="ov-heading"><h2>Order summary</h2><select id="ov-period" aria-label="Order date range">${[[0,'All time'],[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days']].map(([v,label])=>'<option value="'+v+'" '+(v===overviewDays?'selected':'')+'>'+label+'</option>').join('')}</select></div>
+    <p class="note">By order date · Order values exclude cancellations and are shown before returns.</p>
+    <div class="ov-pair" id="ov-orders">${ovOrders()}</div>
+    <div class="ov-pair">
+      <section class="panel"><div class="panelhead"><h2>Restock priorities</h2>${ovLink('alerts','All alerts')}</div>
+      ${urgent.map(p=>`<div class="alertline">${productPhoto(p)}<div><strong>${esc(p.name)}</strong><small>${esc(p.sku)} · ${fmt(p.stock)} left · Reorder at ${fmt(reorder(p))}</small></div>${badge(p)}</div>`).join('')||'<p class="empty">No current stock alerts.</p>'}</section>
+      ${ovLocations(s)}
+    </div>
+    ${brandDashboard()}
+    ${charts()}
+    ${ovActivity()}
+    <section class="panel"><div class="panelhead"><h2>Inventory snapshot</h2>${ovLink('inventory','Manage inventory')}</div>${table(data.products.slice(0,8))}</section>
+  </div>`;
+}
 function movements(){return '<section class="panel"><div class="panelhead"><h2>Stock history</h2><button class="secondary" data-act="export-moves">↓ Export history</button></div><div class="tablewrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>SKU</th><th>Action</th><th>Lot / Box</th><th>Barcode</th><th>Before</th><th>Quantity change</th><th>New stock</th><th>Note</th></tr></thead><tbody>'+[...data.moves].reverse().map(m=>'<tr><td>'+esc(new Date(m.date).toLocaleString('en-IN'))+'</td><td class="code-num">'+esc(m.batchId||'—')+'</td><td>'+esc(m.sku)+'</td><td>'+esc(m.type)+'</td><td>'+esc(m.lot||'—')+'</td><td>'+esc(m.barcode||'—')+'</td><td>'+(m.after-m.delta)+'</td><td class="'+(m.delta<0?'red':'green')+'">'+(m.delta>0?'+':'')+m.delta+'</td><td>'+m.after+'</td><td>'+esc(m.note)+'</td></tr>').join('')+'</tbody></table>'+(!data.moves.length?'<div class="empty">No stock movements recorded yet. Use ± Stock in inventory.</div>':'')+'</div></section>'}
 function reports(){return '<div class="reportgrid"><section class="panel"><h2>Import inventory</h2><p>Upload an Amazon inventory CSV or tab-delimited TXT. Records merge by SKU. Business report columns can update sales and traffic fields.</p><button class="primary" data-act="import">Import CSV / TXT</button> <button class="secondary" data-act="template">CSV template</button></section><section class="panel"><h2>Export inventory</h2><p>Download an Excel workbook with all products, stock, lot and box barcodes, and stock movements.</p><button class="secondary" data-act="export">Export Excel (.xlsx)</button></section><section class="panel"><h2>Workspace backup</h2><p>Save all product records and movement history as JSON. Restore only from a trusted StockPilot backup.</p><button class="secondary" data-act="backup">Download backup</button> <button class="secondary" data-act="restore">Restore</button></section><section class="panel"><h2>Amazon OOS methodology</h2><p>For offers with at least 5 orders in 15 days and Buy Box &gt;30%, enter total historical views and views while out of stock for the same evaluation period. This is an estimate from imported data, not the official Amazon metric.</p></section></div>'}
 const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','Available quantity','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
