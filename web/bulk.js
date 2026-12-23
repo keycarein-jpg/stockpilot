@@ -167,7 +167,7 @@ function receiveProducts(mode=''){
   $('#dlg').addEventListener('close',()=>{stopCamera();save.disabled=false},{once:true});
   for(const n of ['receiptRows','dest','receipt'])form.elements[n].oninput=preview;
   file.onchange=async()=>{const f=file.files[0];if(!f)return;if(form.elements.receiptRows.value.trim()&&!confirm('Replace current rows with the selected file?')){file.value='';return}save.disabled=true;try{const text=await f.text();if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch{review.textContent='Could not read file. Paste the rows instead.'}};
-  $('#receiptTemplate').onclick=()=>download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],[]));
+  $('#receiptTemplate').onclick=downloadReceiptTemplate;
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-receive]'))receiveProducts()});
 
@@ -231,4 +231,32 @@ function attachItemScanner(form,preview,selling,mode){
 document.addEventListener('click',e=>{
   const button=e.target.closest('[data-items]');
   if(button)receiveProducts(button.dataset.items);
+});
+
+function downloadReceiptTemplate(){
+  download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],[]));
+}
+function openBulkHub(){
+  const count=pickedProducts().length;
+  $('#hubCount').textContent=fmt(data.products.length)+' products · '+fmt(count)+' selected. Full workspace includes contacts, orders and stock history.';
+  $('#bulkHub [data-hub="selected"]').disabled=!count;
+  $('#bulkHub').showModal();
+}
+function bulkHubAction(action){
+  if(action==='receipt-template')return downloadReceiptTemplate();
+  if(action==='products'||action==='selected'){
+    const rows=action==='products'?data.products:pickedProducts();
+    if(!rows.length&&action==='selected')return;
+    return downloadWorkbook(accountFile(action+'-products.xlsx'),{Inventory:selectedSheet(rows)});
+  }
+  $('#bulkHub').close();
+  if(action==='receive')receiveProducts();
+  if(action==='new')bulkCreateProducts();
+  if(action==='import')$('#file').click();
+  if(action==='scan')$('#scanBtn').click();
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('#bulkHubBtn'))return openBulkHub();
+  const button=e.target.closest('#bulkHub [data-hub]');
+  if(button)bulkHubAction(button.dataset.hub);
 });

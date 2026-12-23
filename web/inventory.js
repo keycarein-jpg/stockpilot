@@ -257,7 +257,7 @@ function inventory(){
       <h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>
       <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-pressed="${invPrefs.mode===key}"><span class="inv-icon inv-${key}-icon" aria-hidden="true"></span>${label}</button>`).join('')}</div>
       ${invColumnMenu()}
-      <button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>
+      ${view==='inventory'?'':'<button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>'}
     </div>
     <div class="inv-bar">
       <label class="inv-search"><span aria-hidden="true"></span><input type="search" data-inv-filter="search" aria-label="Search inventory" placeholder="Search product, ASIN, SKU, barcode…" value="${esc(invFilters.search)}"></label>

@@ -167,7 +167,6 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
   header .actions button{gap:4px;flex-wrap:wrap}
 }
 .receipt-actions{margin:0 0 20px}
-:root:not([data-page=inventory]) #receiveInventory,
 #modalBody .fields:not(:has(select[name=contact] option[value=new]:checked)) .new-buyer{display:none}
 #receiptReview table{min-width:360px;width:100%}
 #receiptReview small{display:block;color:var(--muted)}
@@ -179,3 +178,14 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 #itemVideo{display:block;width:100%;max-height:230px;margin:10px auto}
 #itemResult:not(:empty){padding-top:10px;overflow-wrap:anywhere}
 [data-page=contacts] .panelhead{flex-wrap:wrap;gap:12px}
+
+:root:not([data-page=inventory]) header #bulkHubBtn,
+[data-page=inventory] header :is(#scanBtn,#importBtn){display:none}
+#bulkHub{background:var(--surface);color:var(--ink);width:min(640px,94vw)}
+#bulkHub .modalhead{margin:0 0 16px}
+#bulkHub section{padding:16px;border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+#bulkHub section:first-of-type{background:var(--action-soft);border-color:var(--action-border)}
+#bulkHub h3{margin:0;font-size:1rem}
+#bulkHub p{font-size:.9rem;color:var(--muted);margin:5px 0 12px}
+#bulkHub button:disabled{opacity:.48;cursor:default}
+@media(max-width:500px){#bulkHub{padding:14px}#bulkHub .actions button{flex:1 1 100%}}
