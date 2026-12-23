@@ -166,3 +166,11 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
   [data-page=dashboard] .stat .symbol{width:30px;height:30px}
   header .actions button{gap:4px;flex-wrap:wrap}
 }
+.receipt-actions{margin:0 0 20px}
+:root:not([data-page=inventory]) #receiveInventory,
+#modalBody .fields:not(:has(select[name=contact] option[value=new]:checked)) .new-buyer{display:none}
+#receiptReview table{min-width:360px;width:100%}
+#receiptReview small{display:block;color:var(--muted)}
+#receiptReview h3{margin:14px 0 4px}
+#dlg:has(#receiptReview){width:min(740px,95vw)}
+#save:disabled{opacity:.52;cursor:default}

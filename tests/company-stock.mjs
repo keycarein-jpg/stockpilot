@@ -128,5 +128,25 @@ for (const { id, opening, shipped, returned, orderId } of companies) {
   assert.ok(moves.slice(1).every(m => m.batchId === orderId && m.reference === id));
 }
 assert.deepEqual((await openCompany('shared')).snapshot(), original);
-sqlite.close();
 console.log('Same-SKU imports, sales, returns, movement histories and original company isolation passed');
+const receiptPage=await openCompany('shared');
+const {app,saved,submit}=receiptPage;
+assert.equal(app.planReceipt('SAME-SKU\t3','main','').items[0].qty,3);
+const input='SKU,Product name,Qty,Color\nSAME-SKU,,7,\nNEW-1,Key shell,12,Black';
+assert.throws(()=>app.planReceipt(input+'\nNEW-1,Shell,1','main','R1'),/repeated/);
+assert.throws(()=>app.planReceipt('SKU,Qty\nSAME-SKU,-1','main','R1'),/positive/);
+app.postReceipt(app.planReceipt(input,'main','R1'));
+await saved();
+assert.throws(()=>app.planReceipt(input,'main','R1'),/already posted/);
+app.orderModal('sales');
+submit({contact:'new',buyer:'Test Customer',buyerPhone:'123',warehouse:'main',date:'2026-12-23',item_1:'NEW-1',qty_1:'3',price_1:'50',reference:'',notes:''});
+await saved();
+cache.clear();
+const result=(await openCompany('shared')).snapshot();
+assert.deepEqual(result.products.map(p=>p.stock),[38,12]);
+assert.equal(result.orders.at(-1).contactName,'Test Customer');
+assert.equal(result.contacts.at(-1).id,result.orders.at(-1).contactId);
+assert.deepEqual(result.moves.slice(-2).map(m=>[m.before,m.delta,m.after]),[[31,7,38],[0,12,12]]);
+assert.equal(result.moves.at(-1).batchId,result.moves.at(-2).batchId);
+assert.equal(result.moves.at(-1).receiptRef,'R1');
+sqlite.close();

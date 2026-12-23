@@ -24,7 +24,7 @@ function bulkTotals(){let active=bulk.rows.filter(r=>Number(r.qty)>0);return {li
 function updateBulkSummary(){let t=bulkTotals(),el=$('#bulkTotals');if(el)el.innerHTML='<strong>'+fmt(t.skus)+' SKUs</strong> · '+fmt(t.lines)+' lines · <strong>'+fmt(t.units)+' units</strong>';let btn=$('#bulkCommit');if(btn){btn.disabled=!t.lines;btn.textContent='Confirm '+bulk.type.toUpperCase()+' ('+fmt(t.lines)+')'};for(let r of bulk.rows){let el=document.querySelector('[data-after="'+r.id+'"]'),p=bulkProduct(r.sku);if(el&&p){let after=bulkLocation(p,r)+(bulk.type==='Stock out'?-Number(r.qty||0):Number(r.qty||0));el.textContent=fmt(after);el.classList.toggle('red',after<0)}}}
 function updateBulk(){let el=$('#bulkRows');if(el)el.innerHTML=bulkTable();updateBulkSummary()}
 function bulkRegister(){let codes=barcodeEntries();return '<section class="panel"><details><summary class="register-summary">Barcode register ('+fmt(codes.length)+')</summary><p class="note">Select a product, box or lot barcode to add it to the batch.</p><div class="tablewrap catalog-scroll"><table><thead><tr><th>Barcode</th><th>Product / Location</th><th>Action</th></tr></thead><tbody>'+codes.map(x=>'<tr><td class="code-num">'+esc(x.code)+'</td><td>'+esc(x.p.sku)+'<small>'+esc(x.group?'Lot '+x.group.number:x.lot?x.lot.number+' / '+x.lot.box:'Product')+'</small></td><td><button class="mini" data-act="scan-fill" data-code="'+esc(x.code)+'">Add to batch</button></td></tr>').join('')+'</tbody></table>'+(!codes.length?'<p class="empty">No barcodes assigned.</p>':'')+'</div></details></section>'}
-function bulkScanPage(){cleanBulk();return '<div class="bulk-intro"><section class="panel scanner-panel"><div class="panelhead"><h2>Scan products into batch</h2><button class="secondary" data-bulk="master">+ Bulk create products</button></div><form id="scanLookup"><label class="field">Barcode or SKU<input id="scanCode" name="code" autocomplete="off" inputmode="text" placeholder="Scan barcode or enter SKU" required></label><div class="actions" style="margin-top:12px"><button class="primary" type="submit">Add to batch</button><button class="secondary" type="button" data-act="camera">Use camera</button></div></form><p class="note">Scan multiple barcodes continuously. Repeat a scan to increase quantity. A lot barcode lets you select a box.</p><div id="cameraArea" hidden><video id="scanVideo" autoplay playsinline muted></video><button class="secondary" data-act="camera-stop">Stop camera</button></div><div id="scanResult" aria-live="polite"></div></section><section class="panel bulk-settings"><h2>Transaction details</h2><div class="bulk-segments" role="group" aria-label="Transaction type">'+['Stock in','Stock out','Customer return'].map(t=>'<button type="button" class="'+(t===bulk.type?'active':'')+'" data-bulk="type" data-type="'+t+'">'+t.toUpperCase()+'</button>').join('')+'</div><div class="fields"><label class="field">Reference / order no.<input id="bulkRef" value="'+esc(bulk.reference)+'" placeholder="PO / SO / invoice"></label><label class="field">Vendor / customer<input id="bulkParty" value="'+esc(bulk.party)+'" placeholder="Optional name"></label><label class="field wide">Note<input id="bulkNote" value="'+esc(bulk.note)+'" placeholder="Reason or remarks"></label></div><p class="note">One transaction applies to all quantities in the batch.</p></section></div><section class="panel bulk-batch"><div class="panelhead"><div><h2>Transaction batch</h2><p class="note">Review location and quantity before confirming.</p></div><div class="actions"><button class="secondary" data-bulk="add-all">Add all products</button><button class="secondary" data-bulk="clear-batch">Clear batch</button></div></div><div class="bulk-qty-toolbar"><label class="field">Apply same quantity to all<input id="bulkAllQty" type="number" min="0" step="1" value="1"></label><button class="secondary" data-bulk="apply-qty">Apply</button><span class="note">Zero quantity rows will be skipped.</span></div><div id="bulkRows">'+bulkTable()+'</div><div class="bulk-footer"><div id="bulkTotals">'+fmt(bulkTotals().skus)+' SKUs · '+fmt(bulkTotals().lines)+' lines · '+fmt(bulkTotals().units)+' units</div><button class="primary" id="bulkCommit" data-bulk="commit" '+(!bulkTotals().lines?'disabled':'')+'>Confirm '+bulk.type.toUpperCase()+' ('+bulkTotals().lines+')</button></div></section><section class="panel"><div class="panelhead"><div><h2>Product catalog</h2><p class="note">Select multiple SKUs or add every product to the batch.</p></div><div class="actions"><button class="secondary" data-bulk="master">Bulk create</button><button class="primary" data-bulk="add-selected">Add selected</button></div></div><div class="toolbar"><input id="catalogSearch" value="'+esc(bulk.catalogQuery)+'" placeholder="Search product, SKU, ASIN, barcode…"></div><div id="bulkCatalog">'+catalogTable()+'</div></section>'+bulkRegister()}
+function bulkScanPage(){cleanBulk();return '<div class="bulk-intro"><section class="panel scanner-panel"><div class="panelhead"><h2>Scan products into batch</h2><button class="secondary" data-receive>+ Bulk add / receive stock</button></div><form id="scanLookup"><label class="field">Barcode or SKU<input id="scanCode" name="code" autocomplete="off" inputmode="text" placeholder="Scan barcode or enter SKU" required></label><div class="actions" style="margin-top:12px"><button class="primary" type="submit">Add to batch</button><button class="secondary" type="button" data-act="camera">Use camera</button></div></form><p class="note">Scan multiple barcodes continuously. Repeat a scan to increase quantity. A lot barcode lets you select a box.</p><div id="cameraArea" hidden><video id="scanVideo" autoplay playsinline muted></video><button class="secondary" data-act="camera-stop">Stop camera</button></div><div id="scanResult" aria-live="polite"></div></section><section class="panel bulk-settings"><h2>Transaction details</h2><div class="bulk-segments" role="group" aria-label="Transaction type">'+['Stock in','Stock out','Customer return'].map(t=>'<button type="button" class="'+(t===bulk.type?'active':'')+'" data-bulk="type" data-type="'+t+'">'+t.toUpperCase()+'</button>').join('')+'</div><div class="fields"><label class="field">Reference / order no.<input id="bulkRef" value="'+esc(bulk.reference)+'" placeholder="PO / SO / invoice"></label><label class="field">Vendor / customer<input id="bulkParty" value="'+esc(bulk.party)+'" placeholder="Optional name"></label><label class="field wide">Note<input id="bulkNote" value="'+esc(bulk.note)+'" placeholder="Reason or remarks"></label></div><p class="note">One transaction applies to all quantities in the batch.</p></section></div><section class="panel bulk-batch"><div class="panelhead"><div><h2>Transaction batch</h2><p class="note">Review location and quantity before confirming.</p></div><div class="actions"><button class="secondary" data-bulk="add-all">Add all products</button><button class="secondary" data-bulk="clear-batch">Clear batch</button></div></div><div class="bulk-qty-toolbar"><label class="field">Apply same quantity to all<input id="bulkAllQty" type="number" min="0" step="1" value="1"></label><button class="secondary" data-bulk="apply-qty">Apply</button><span class="note">Zero quantity rows will be skipped.</span></div><div id="bulkRows">'+bulkTable()+'</div><div class="bulk-footer"><div id="bulkTotals">'+fmt(bulkTotals().skus)+' SKUs · '+fmt(bulkTotals().lines)+' lines · '+fmt(bulkTotals().units)+' units</div><button class="primary" id="bulkCommit" data-bulk="commit" '+(!bulkTotals().lines?'disabled':'')+'>Confirm '+bulk.type.toUpperCase()+' ('+bulkTotals().lines+')</button></div></section><section class="panel"><div class="panelhead"><div><h2>Product catalog</h2><p class="note">Select multiple SKUs or add every product to the batch.</p></div><div class="actions"><button class="secondary" data-bulk="master">New SKUs only</button><button class="primary" data-bulk="add-selected">Add selected</button></div></div><div class="toolbar"><input id="catalogSearch" value="'+esc(bulk.catalogQuery)+'" placeholder="Search product, SKU, ASIN, barcode…"></div><div id="bulkCatalog">'+catalogTable()+'</div></section>'+bulkRegister()}
 function bulkFindBarcode(raw){
  stopCamera();let code=String(raw||'').trim(),hit=barcodeEntries().find(x=>x.code===code),p=hit?.p||data.products.find(p=>p.sku===code),result=$('#scanResult');if(!p){result.innerHTML='<p class="scan-result red">Barcode or SKU not found.</p>';$('#scanCode').select();return}
  let lot=hit?.lot?.id||'',group=hit?.group?.number||'';if(group){let existing=bulk.rows.find(r=>r.sku===p.sku&&r.group===group);lot=existing?.lot||hit.group.boxes.find(l=>l.qty>0)?.id||hit.group.boxes[0].id}
@@ -63,3 +63,85 @@ document.addEventListener('click',e=>{let b=e.target.closest('[data-bulk]');if(!
 });
 document.addEventListener('input',e=>{let t=e.target;if(t.id==='catalogSearch'){bulk.catalogQuery=t.value;renderCatalog()}if(t.id==='bulkRef')bulk.reference=t.value;if(t.id==='bulkParty')bulk.party=t.value;if(t.id==='bulkNote')bulk.note=t.value;if(t.dataset?.bulkQty){let r=bulk.rows.find(x=>x.id===Number(t.dataset.bulkQty));if(r){r.qty=t.value;updateBulkSummary()}}});
 document.addEventListener('change',e=>{let t=e.target;if(t.dataset?.pick){if(t.checked)bulk.selected.add(t.dataset.pick);else bulk.selected.delete(t.dataset.pick);renderCatalog()}if(t.dataset?.bulkLocation){let r=bulk.rows.find(x=>x.id===Number(t.dataset.bulkLocation));if(r){r.lot=t.value;r.code='';let p=bulkProduct(r.sku),l=p.lots.find(l=>l.id===r.lot);r.code=l?.barcode||p.barcode;updateBulk()}}});
+
+// Receipts add units. The separate inventory importer still accepts absolute counts.
+function planReceipt(text,warehouse,reference){
+  if(!data.warehouses.some(w=>w.id===warehouse))throw Error('Select a warehouse.');
+  const rows=parseCSV(text), head=(rows[0]||[]).map(norm);
+  let columns=rows.every(r=>r.length===2)?[0,-1,1]:[0,1,2,3,4,5,6,7];
+  if(head.includes('sku')&&head.some(x=>['qty','quantity','stock','openingstock','receivedqty','qtyreceived'].includes(x))){
+    rows.shift();
+    columns=[['sku'],['productname','name','product'],['qty','quantity','stock','openingstock','receivedqty','qtyreceived'],['brand'],['color','colour'],['barcode'],['category'],['asin']].map(keys=>head.findIndex(x=>keys.includes(x)));
+  }
+  if(!rows.length)throw Error('Paste product rows or select a CSV file.');
+  const known=new Map(data.products.map(p=>[p.sku,p])), seen=new Set(), used=new Set(barcodeEntries().map(x=>x.code));
+  const ref=reference.trim();
+  if(ref&&data.moves.some(m=>m.receiptRef?.toLowerCase()===ref.toLowerCase()))throw Error('Receipt reference already posted.');
+  const items=rows.map((row,i)=>{
+    const [sku,name,amount,brand,color,code,category,asin]=columns.map(j=>(row[j]||'').trim());
+    if(!sku||seen.has(sku))throw Error('Row '+(i+1)+': missing or repeated SKU '+sku);
+    seen.add(sku);
+    const p=known.get(sku),qty=Number(amount),before=p?.stock??0;
+    if(!p&&!name)throw Error('Enter a product name for '+sku);
+    if(!/^\d+$/.test(amount)||!Number.isSafeInteger(before+qty)||qty<1)throw Error('Enter a positive whole quantity for '+sku);
+    if(p&&code&&code!==p.barcode)throw Error('Barcode mismatch for '+sku);
+    let product=null;
+    if(!p){
+      if(code&&used.has(code))throw Error('Duplicate barcode for '+sku);
+      const barcode=code||newWarehouseCode('PR',used);used.add(barcode);
+      product={sku,name,brand:brand||accountBrand('Unassigned'),color,category,asin,barcode,channel:'Other',stock:0,warehouseStock:{main:0},monthlySales:null,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,lots:[]};
+    }
+    return {sku,name:p?.name||name,qty,before,product};
+  });
+  return {items,warehouse,ref,account:selectedAccount};
+}
+function postReceipt(plan){
+  const {items,warehouse,ref,account}=plan;
+  if(account!==selectedAccount)throw Error('Company changed. Review again.');
+  const batchId='IN-'+crypto.randomUUID().slice(0,8).toUpperCase();
+  businessTransaction(d=>{
+    const known=new Map(d.products.map(p=>[p.sku,p]));
+    for(const line of items){
+      let p=known.get(line.sku);
+      if(line.product){if(p)throw Error('Product already exists. Review again.');p=structuredClone(line.product);d.products.push(p)}
+      if(!p||p.stock!==line.before)throw Error('Stock changed. Review again.');
+      moveStock(p,whToken(warehouse),'Stock in',line.qty,(line.product?'New product':'Bulk receipt')+(ref?' · '+ref:''));
+      Object.assign(d.moves.at(-1),{batchId,receiptRef:ref,before:line.before});
+    }
+  });
+  return batchId;
+}
+function receiveProducts(){
+  modal('Bulk add / receive stock',`
+    <p>Paste Excel rows or upload CSV. Existing SKUs keep their details and gain the quantity received. New SKUs need a name. For existing items, you can paste just SKU and Qty.</p>
+    <div class="fields"><label class="field">Receive into<select name="dest">${warehouseOptions()}</select></label>
+    <label class="field">Receipt reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
+    <p><button type="button" class="secondary" id="receiptTemplate">Download CSV template</button></p>
+    <label class="field">Upload CSV or TSV<input id="receiptFile" type="file" accept=".csv,.tsv,.txt"></label>
+    <label class="field">SKU · Product name · Qty · Brand · Color · Barcode · Category · ASIN
+    <textarea class="bulk-paste" name="receiptRows" rows="5" placeholder="SKU-01,Black cover,15&#10;SKU-02,,20"></textarea></label>
+    <div id="receiptReview" aria-live="polite"></div>`,fd=>{
+      try{
+        const plan=planReceipt(fd.get('receiptRows'),fd.get('dest'),fd.get('receipt'));
+        if(!reviewed||JSON.stringify(plan.items.map(i=>[i.sku,i.before,!!i.product,i.qty]))!==reviewed)throw Error('Review the updated quantities first.');
+        const id=postReceipt(plan);go('movements');toast('Stock received · '+id);
+      }catch(e){reviewed=null;save.disabled=true;review.innerHTML='<p class="red">'+esc(e.message)+'</p>';throw e}
+    },'Confirm receipt');
+  const form=$('#form'),review=$('#receiptReview'),save=$('#save'),file=$('#receiptFile');
+  let reviewed=null;
+  function preview(){
+    save.disabled=true;reviewed=null;
+    try{
+      const {items,warehouse}=planReceipt(form.elements.receiptRows.value,form.elements.dest.value,form.elements.receipt.value);
+      reviewed=JSON.stringify(items.map(i=>[i.sku,i.before,!!i.product,i.qty]));
+      review.innerHTML='<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">Receiving into '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>SKU / Product</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
+      save.disabled=false;
+    }catch(e){review.innerHTML='<p class="red">'+esc(e.message)+'</p>'}
+  }
+  save.disabled=true;
+  $('#dlg').addEventListener('close',()=>{save.disabled=false},{once:true});
+  for(const n of ['receiptRows','dest','receipt'])form.elements[n].oninput=preview;
+  file.onchange=async()=>{const f=file.files[0];if(!f)return;save.disabled=true;try{const text=await f.text();if(file.isConnected&&file.files[0]===f){form.elements.receiptRows.value=text;preview()}}catch{review.textContent='Could not read file. Paste the rows instead.'}};
+  $('#receiptTemplate').onclick=()=>download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],[]));
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-receive]'))receiveProducts()});
