@@ -95,3 +95,55 @@ run("localStorage.getItem=()=>'{invalid'");
 assert.equal(run('readInventoryPrefs().columns.length'),run('invDefaultColumns.length'));
 assert.equal(run('JSON.stringify(data)'), snapshot);
 console.log('Ranges, layout preferences, data integrity and legacy schema passed');
+
+assert.equal(run("normalizeWorkspace({products:[{...fixture('old','Old',1,0,0),color:undefined}]}).products[0].color"), '');
+assert.ok(run("fields.some(([id])=>id==='color') && ['Color','Colour'].every(h=>aliases.color.includes(norm(h)))"));
+run(`
+  data.products = [
+    fixture('X', 'Private title', 1234, 5, 1999, {color:'Wine <red> & gold', image:'/api/images/12345678-1234-4234-8234-123456789abc'}),
+    fixture('Y', 'Another title', 0, 6, 2999, {color:'Blue'})
+  ];
+  Object.assign(invPrefs,{mode:'products',columns:[]});
+  localStorage.getItem=()=>JSON.stringify(invPrefs);
+`);
+assert.equal(run('readInventoryPrefs().mode'),'products');
+check({color:'Blue',max:'0'},'Y');
+check({sort:'color:asc'},'YX');
+check({search:'WINE'},'X');
+const productOnly=run('invResults(inventoryRows())');
+assert.match(productOnly, /<img\b[^>]*\/api\/images\/12345678-1234-4234-8234-123456789abc/);
+assert.doesNotMatch(productOnly, /<red>|<button\b|<input\b|ASIN-X|CODE-X|₹/);
+const visible=productOnly.replace(/<[^>]*>/g,' ');
+assert.doesNotMatch(visible,/Private title|Auto|FBA|Monthly sales/);
+for(const value of ['X','Wine &lt;red&gt; &amp; gold','1,234'])assert.ok(visible.includes(value),value);
+for(const mode of ['cards','table']){
+  context.mode=mode;
+  assert.match(run("Object.assign(invPrefs,{mode,columns:['color']});invResults(inventoryRows())"), /Wine &lt;red&gt;/);
+  assert.doesNotMatch(run("invPrefs.columns=['stock'];invResults(inventoryRows())"),/Wine/);
+}
+console.log('Product-only layout and color checks passed');
+
+// Old default selections pick up Color. An explicit hide remains in effect after reload.
+run("const oldColumns=invDefaultColumns.filter(id=>id!=='color'); localStorage.getItem=()=>JSON.stringify({columns:oldColumns})");
+assert.ok(run("readInventoryPrefs().columns.includes('color')"));
+run("localStorage.getItem=()=>JSON.stringify({columns:oldColumns,version:2})");
+assert.ok(!run("readInventoryPrefs().columns.includes('color')"));
+
+// Exercise the real CSV merge and export rows entirely in memory.
+context.structuredClone=structuredClone;
+run(`
+  let sheets;
+  downloadWorkbook=(_,payload)=>{sheets=payload};
+  toast=()=>{};
+  go=()=>{};
+  storeWorkspace=()=>{};
+  importText('SKU,Colour\\nX,Forest Green');
+  importText('SKU,Color\\nY,Midnight Blue');
+  importText('SKU,Brand\\nX,Updated');
+  exportInventory();
+`);
+assert.equal(run("sheets.Inventory[1][sheets.Inventory[0].indexOf('Color')]"),'Forest Green');
+assert.equal(run("data.products[1].color"),'Midnight Blue');
+assert.equal(run('data.products[0].stock'),1234);
+assert.equal(run('data.moves.length'),0);
+console.log('CSV, Excel data and saved layouts passed');

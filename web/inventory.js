@@ -4,6 +4,7 @@
 const invCollator = new Intl.Collator('en-IN', {numeric:true, sensitivity:'base'});
 const invColumns = [
   {id:'name', label:'Product / SKU', sort:'Name', text:true, cell:invProduct},
+  {id:'color', label:'Color', text:true},
   {id:'asin', label:'ASIN', text:true},
   {id:'brand', label:'Brand', text:true, extra:true},
   {id:'category', label:'Category', text:true, extra:true},
@@ -32,7 +33,7 @@ const invRanges = [
   ['costPrice','Cost price (₹)','costMin','costMax',0.01], ['units','15d units','unitsMin','unitsMax']
 ];
 const invDefaults = {
-  search:'', status:'', brand:'', channel:'', category:'', sku:'', sort:'', period:'', eligible:'', location:'',
+  search:'', status:'', brand:'', channel:'', category:'', color:'', sku:'', sort:'', period:'', eligible:'', location:'',
   ...Object.fromEntries(invRanges.flatMap(([, ,lo,hi])=>[[lo,''],[hi,'']]))
 };
 const invFilters={...invDefaults};
@@ -42,15 +43,17 @@ function readInventoryPrefs(){
   let saved;
   try {saved=JSON.parse(localStorage.getItem('stockpilot-inventory-layout-v1'))} catch {}
   const keys=saved?.columns;
+  // Upgrade the previous default and Show all layouts once, leaving custom choices alone.
+  if(Array.isArray(keys)&&!saved.version&&invDefaultColumns.every(id=>id==='color'||keys.includes(id))&&!keys.includes('color'))keys.push('color');
   return {
-    mode:saved?.mode==='cards'?'cards':'table',
+    mode:['cards','products'].includes(saved?.mode)?saved.mode:'table',
     columns:Array.isArray(keys)&&(!keys.length||keys.some(k=>invColumns.some(c=>c.id===k)))
       ?invColumns.map(c=>c.id).filter(k=>keys.includes(k)):[...invDefaultColumns]
   };
 }
 const invPrefs=readInventoryPrefs();
 function saveInventoryPrefs(){
-  try {localStorage.setItem('stockpilot-inventory-layout-v1',JSON.stringify(invPrefs))}
+  try {localStorage.setItem('stockpilot-inventory-layout-v1',JSON.stringify({...invPrefs,version:2}))}
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
@@ -91,6 +94,7 @@ function inventoryRows(){
     if(f.eligible&&eligible(p)!==(f.eligible==='yes'))return false;
     if(f.brand&&p.brand!==f.brand||f.channel&&p.channel!==f.channel||f.sku&&p.sku!==f.sku)return false;
     if(f.category&&(p.category||'')!==(f.category===':none'?'':f.category))return false;
+    if(f.color&&(p.color||'')!==(f.color===':none'?'':f.color))return false;
     if(f.location&&warehouseStock(p,f.location)<=0)return false;
     if(f.period){
       const months=coverage(p);
@@ -100,7 +104,7 @@ function inventoryRows(){
       const n=id==='reorder'?reorder(p):p[id];
       if(n==null||f[lo]!==''&&n<Number(f[lo])||f[hi]!==''&&n>Number(f[hi]))return false;
     }
-    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.barcode,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
+    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.color,p.barcode,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
       .some(v=>String(v??'').toLowerCase().includes(needle));
   });
   const [key,order]=f.sort.split(':');
@@ -125,7 +129,7 @@ function invHeader(c,sortable){
   return `<th scope="col" ${active?'aria-sort="'+(order==='asc'?'ascending':'descending')+'"':''}><button data-inv-sort="${c.id}:${direction}" title="Sort ${c.label} ${direction==='asc'?'ascending':'descending'}">${c.label}<i class="inv-sort-mark" aria-hidden="true"></i></button></th>`;
 }
 // The overview snapshot always uses its original full set of columns.
-function table(ps,keys=invDefaultColumns,sortable=false){
+function table(ps,keys=invDefaultColumns.filter(id=>id!=='color'),sortable=false){
   const cols=invColumns.filter(c=>keys.includes(c.id));
   return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
 }
@@ -137,6 +141,24 @@ function invCards(rows,keys){
     ${keys.includes('actions')?`<div class="inv-actions">${invColumns.find(c=>c.id==='actions').cell(p)}</div>`:''}
   </article>`).join('')}</div>`;
 }
+
+// This view always shows the same three values, independently of table preferences.
+function invProducts(rows){
+  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">
+    <div class="inv-picture">
+      ${hasProductPhoto(p)?`<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
+      <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
+    </div>
+    <dl>
+      <div class="inv-product-sku"><dt>SKU</dt><dd>${esc(p.sku)}</dd></div>
+      <div class="inv-product-color"><dt>Color</dt><dd>${esc(p.color||'—')}</dd></div>
+      <div class="inv-product-qty"><dt>Qty</dt><dd class="${p.stock===0?'red':''}">${fmt(p.stock)}</dd></div>
+    </dl>
+  </article>`).join('')}</div>`;
+}
+document.addEventListener('error',event=>{
+  if(event.target.matches?.('.inv-picture img'))event.target.remove();
+},true);
 
 function invOptions(options,value){
   return options.map(([v,label])=>`<option value="${esc(v)}"${value===v?' selected':''}>${esc(label)}</option>`).join('');
@@ -157,7 +179,7 @@ function invSortChoices(){
     (c.sort||c.label)+' · '+(c.text?['A–Z','Z–A']:['Low to high','High to low'])[i]]));
 }
 function invColumnMenu(){
-  return `<details class="inv-columns">
+  return `<details class="inv-columns" ${invPrefs.mode==='products'?'hidden':''}>
     <summary class="secondary"><span class="inv-icon inv-columns-icon" aria-hidden="true"></span>Columns</summary>
     <div class="inv-panel" role="group" aria-label="Visible columns">
       <div class="inv-menu-title"><strong>Visible columns</strong><button class="inv-link" data-inv="defaults">Reset to default</button></div>
@@ -169,9 +191,12 @@ function invColumnMenu(){
 function invAdvanced(){
   const categories=invChoices('category');
   if(data.products.some(p=>!p.category))categories.push([':none','Uncategorised']);
+  const colors=invChoices('color');
+  if(data.products.some(p=>!p.color))colors.push([':none','No color set']);
   const controls=[
     ['channel','Channel',invChoices('channel'),'All channels'],
     ['category','Category',categories,'All categories'],
+    ['color','Color',colors,'All colors'],
     ['sku','SKU',invChoices('sku'),'All SKUs'],
     ['period','Stock coverage',[['low','Under 1 month'],['medium','1 to under 2 months'],['high','2 months or more'],['none','No demand / not set']],'Any coverage'],
     ['eligible','Amazon eligibility',[['yes','Eligible offers'],['no','Other offers']],'All offers'],
@@ -200,7 +225,7 @@ function invChips(){
       const range=invRanges.find(([, ,lo,hi])=>lo===key||hi===key);
       const v=invFilters[key];
       const text=range?range[1]+(range[2]===key?' ≥ ':' ≤ ')+v:
-        ({category:v===':none'?'Uncategorised':v,location:'Stocked in '+whName(v),eligible:v==='yes'?'Eligible offers':'Other offers',
+        ({category:v===':none'?'Uncategorised':v,color:v===':none'?'No color set':'Color · '+v,location:'Stocked in '+whName(v),eligible:v==='yes'?'Eligible offers':'Other offers',
           period:({low:'Under 1 month',medium:'1 to under 2 months',high:'2 months or more',none:'No demand / not set'})[v],sku:'SKU '+v})[key]||v;
       return `<button class="inv-chip" data-inv-remove="${key}" aria-label="Remove ${esc(text)}">${esc(text)} <span aria-hidden="true">×</span></button>`;
     }).join('')}
@@ -209,19 +234,20 @@ function invChips(){
 function invResults(rows){
   const error=invRangeError();
   if(error)return `<div class="empty red" role="alert">${esc(error)}</div>`;
-  if(!invPrefs.columns.length)return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
+  if(invPrefs.mode!=='products'&&!invPrefs.columns.length)return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
   if(!rows.length)return '<div class="empty">'+(data.products.length?'No products match your filters.':'No products yet. Add a product or import a CSV.')+'</div>';
+  if(invPrefs.mode==='products')return invProducts(rows);
   return invPrefs.mode==='cards'?invCards(rows,invPrefs.columns):table(rows,invPrefs.columns,true);
 }
 function inventory(){
   const rows=inventoryRows();
   const statuses=[['out','Out of stock'],['low','Low stock']];
   if(view!=='alerts')statuses.push(['in','In stock']);
-  const modes=[['table','Horizontal'],['cards','Vertical']];
+  const modes=[['table','Horizontal'],['cards','Vertical'],['products','Only Product View']];
   return `<section class="panel inv-work">
     <div class="inv-head">
       <h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>
-      <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-pressed="${invPrefs.mode===key}" title="${label} ${key}"><span class="inv-icon inv-${key}-icon" aria-hidden="true"></span>${label}</button>`).join('')}</div>
+      <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-pressed="${invPrefs.mode===key}"><span class="inv-icon inv-${key}-icon" aria-hidden="true"></span>${label}</button>`).join('')}</div>
       ${invColumnMenu()}
       <button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>
     </div>
@@ -279,6 +305,7 @@ document.addEventListener('click',e=>{
     $('#inv-sort').value=invSort;
   }else if(invMode){
     invPrefs.mode=invMode;
+    $('.inv-columns').hidden=invMode==='products';
     document.querySelectorAll('[data-inv-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.invMode===invMode));
     saveInventoryPrefs();
   }else if(['show','hide','defaults'].includes(inv)){
