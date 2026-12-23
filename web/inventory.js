@@ -517,3 +517,84 @@ document.addEventListener('click',e=>{
     },'Save group');
   }
 });
+
+function variantSwitch(){
+  return '<label class="variant-switch"><input type="checkbox" name="useVariants" id="variantSwitch"> Add product with variations</label>';
+}
+function variantPanel(){
+  return `<fieldset id="variantPanel" hidden disabled>
+    <div class="panelhead"><h3>Variations</h3><button type="button" class="secondary" data-variant="add">＋ Add variation</button></div>
+    <p class="note">Enter one row per combination. Use a unique SKU and a color or size/model. Leave barcodes blank to generate them. All rows share the product image.</p>
+    <div id="variantRows"></div><p class="red" role="alert" id="variantError"></p>
+  </fieldset>`;
+}
+const variationInputs=[
+  ['sku','SKU','text'],['color','Color','text'],['model','Size / model','text'],['stock','Opening qty','number'],
+  ['salePrice','Selling price (₹)','number'],['costPrice','Cost price (₹)','number'],['barcode','Barcode','text'],['asin','ASIN','text']
+];
+function variationRow(values={}){
+  return '<div class="variation-row">'+variationInputs.map(([key,label,type])=>
+    `<label class="field">${label}<input name="v_${key}" type="${type}" value="${esc(values[key]??(type==='number'?0:''))}" ${key==='sku'||type==='number'?'required':''} ${type==='number'?'min="0" step="'+(key==='stock'?'1':'0.01')+'"':''}></label>`
+  ).join('')+'<button type="button" class="mini" data-variant="remove">Remove</button></div>';
+}
+document.addEventListener('change',e=>{
+  if(e.target.id!=='variantSwitch')return;
+  const enabled=e.target.checked,form=e.target.form,panel=$('#variantPanel'),rows=$('#variantRows');
+  if(enabled&&!rows.children.length){
+    const defaults=Object.fromEntries(variationInputs.map(([key])=>[key,form.elements[key]?.value]));
+    rows.innerHTML=variationRow(defaults)+variationRow({costPrice:defaults.costPrice,salePrice:defaults.salePrice});
+  }
+  for(const [key] of fields){
+    if(['name','brand','category','channel','lead','safety'].includes(key))continue;
+    const input=form.elements[key];
+    input.disabled=enabled;input.closest('label').style.display=enabled?'none':'';
+  }
+  panel.disabled=panel.hidden=!enabled;
+  $('#save').textContent=enabled?'Save variations':'Save';
+});
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-variant]');if(!button)return;
+  const rows=$('#variantRows');
+  if(button.dataset.variant==='remove'){
+    if(rows.children.length===1){$('#variantError').textContent='Keep one row or switch off variations.';return}
+    button.closest('.variation-row').remove();
+  }else{
+    const prev=rows.lastElementChild;
+    rows.insertAdjacentHTML('beforeend',variationRow({costPrice:prev.querySelector('[name=v_costPrice]').value,salePrice:prev.querySelector('[name=v_salePrice]').value}));
+    rows.lastElementChild.querySelector('input').focus();
+  }
+  $('#variantError').textContent='';
+});
+function saveVariants(fd){
+  const name=fd.get('name').trim(),brand=fd.get('brand').trim();
+  if(!name||!brand)throw Error('Enter a product name and brand.');
+  const group=brand+' · '+name, image=fd.get('image');
+  const columns=Object.fromEntries(variationInputs.map(([key])=>[key,fd.getAll('v_'+key)]));
+  const used=new Set([...data.products.map(p=>p.sku),...barcodeEntries().map(b=>b.code)]);
+  const combos=new Set(data.products.filter(p=>p.variantFamily===group).map(p=>JSON.stringify([p.color,p.variantModel]).toLowerCase()));
+  const batchId='VAR-'+crypto.randomUUID().slice(0,8);
+  const additions=columns.sku.map((_,i)=>{
+    const v=Object.fromEntries(variationInputs.map(([key])=>[key,columns[key][i].trim()]));
+    const fail=msg=>{throw Error('Variation '+(i+1)+': '+msg)};
+    if(!v.sku||used.has(v.sku))fail('Enter a unique SKU.');
+    if(!v.color&&!v.model)fail('Enter a color or size/model.');
+    const combo=JSON.stringify([v.color,v.model]).toLowerCase();
+    if(combos.has(combo))fail('This color and size/model already exist.');
+    combos.add(combo);
+    if(v.barcode&&used.has(v.barcode))fail('Barcode already in use.');
+    used.add(v.sku);
+    const barcode=v.barcode||newWarehouseCode('PR',used);used.add(barcode);
+    const stock=Number(v.stock),salePrice=Number(v.salePrice),costPrice=Number(v.costPrice);
+    if(!Number.isSafeInteger(stock)||stock<0||![salePrice,costPrice].every(n=>Number.isFinite(n)&&n>=0))fail('Check quantity and prices.');
+    return {sku:v.sku,name:[name,v.model,v.color].filter(Boolean).join(' · '),brand,category:fd.get('category').trim(),
+      channel:fd.get('channel'),lead:Number(fd.get('lead')),safety:Number(fd.get('safety')),color:v.color,asin:v.asin,
+      variantFamily:group,variantModel:v.model,inventoryGroups:[group],barcode,stock,costPrice,salePrice,
+      image:validPhotoLink(image)?image:'',lots:[],orders:0,units:0,bb:0,views:null,oosViews:null,monthlySales:null};
+  });
+  if(!additions.length)throw Error('Add at least one variation.');
+  businessTransaction(d=>{
+    d.products.push(...additions);
+    for(const p of additions)if(p.stock) d.moves.push({date:new Date().toISOString(),sku:p.sku,type:'Opening stock',delta:p.stock,after:p.stock,note:group,batchId,barcode:p.barcode,warehouseId:MAIN});
+  });
+  return additions.length;
+}

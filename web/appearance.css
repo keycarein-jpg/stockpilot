@@ -189,3 +189,13 @@ header .actions button{display:inline-flex;align-items:center;justify-content:ce
 #bulkHub p{font-size:.9rem;color:var(--muted);margin:5px 0 12px}
 #bulkHub button:disabled{opacity:.48;cursor:default}
 @media(max-width:500px){#bulkHub{padding:14px}#bulkHub .actions button{flex:1 1 100%}}
+
+.variant-switch{display:flex;align-items:center;gap:10px;padding:12px;background:var(--action-soft);color:var(--action-ink);border-radius:10px;cursor:pointer;font-weight:600;margin-bottom:16px}
+.variant-switch input{width:19px;height:19px;accent-color:var(--blue)}
+#dlg:has(#variantSwitch:checked){width:min(900px,95vw)}
+#variantPanel{border:0;margin:16px 0;padding:0;min-width:0}
+#variantPanel .panelhead{gap:8px;flex-wrap:wrap;margin:0}
+.variation-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;margin-top:12px}
+.variation-row button{justify-self:start;color:var(--red)}
+.variation-row input{width:100%;min-width:0}
+@media(max-width:680px){.variation-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
