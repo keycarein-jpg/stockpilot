@@ -16,10 +16,25 @@ const storeThemes = [
 function validAccent(value){
   return typeof value==='string' && /^#[\da-f]{6}$/i.test(value);
 }
+const layoutDefaults={backdrop:'auto',startTint:'#DFECFF',endTint:'#F6E7FF',angle:'135',toolSize:'compact',toolGap:'6',toolText:'13'};
+function layoutSettings(value){
+  const v=value||{};
+  const choices={backdrop:['auto','solid','gradient'],angle:['90','135','180','45'],toolSize:['compact','regular','large'],toolGap:['4','6','10','14'],toolText:['12','13','14','16']};
+  const result={};
+  for(const key of Object.keys(layoutDefaults)){
+    const item=v[key];
+    if(choices[key]?.includes(item))result[key]=item;
+    else if(!choices[key]&&validAccent(item))result[key]=item.toUpperCase();
+    if(result[key]===layoutDefaults[key])delete result[key];
+  }
+  return result;
+}
 function getAppearance(value){
   const base=appearanceDefaults;
   const name=typeof value?.name==='string'?value.name.trim():'';
   return {
+    ...layoutSettings(value),
+    ...(value?.logo&&validPhotoLink(value.logo)?{logo:value.logo}:{}),
     name:name&&name.length<=60?name:base.name,
     accent:validAccent(value?.accent)?value.accent.toUpperCase():base.accent,
     font:typeof value?.font==='string'&&Object.hasOwn(storeFonts,value.font)?value.font:base.font,
@@ -72,6 +87,15 @@ function applyAppearance(value){
   root.dataset.mode=pref.mode;
   root.style.setProperty('--store-font',storeFonts[pref.font][1]);
   for(const [key,v] of Object.entries(appearanceColors(pref.accent,pref.mode==='dark')))root.style.setProperty(key,v);
+  const layout={...layoutDefaults,...pref};
+  const tint=hex=>pref.mode==='dark'?blendColor(hex,'#101925',.87):relativeLight(hex)<.74?blendColor(hex,'#FFFFFF',.87):hex;
+  const first=tint(layout.startTint),last=tint(layout.endTint);
+  const bg=layout.backdrop==='auto'?'var(--bg)':layout.backdrop==='solid'?first:
+    'linear-gradient('+layout.angle+'deg,'+first+','+last+')';
+  root.style.setProperty('--workspace-fill',bg);
+  root.style.setProperty('--tool-height',({compact:29,regular:35,large:41})[layout.toolSize]+'px');
+  root.style.setProperty('--tool-gap',layout.toolGap+'px');
+  root.style.setProperty('--tool-text',Number(layout.toolText)/16+'rem');
   const initial=storeInitial(pref.name);
   document.querySelectorAll('[data-store-name]').forEach(el=>{el.textContent=pref.name;el.title=pref.name});
   document.querySelectorAll('[data-store-initial]').forEach(el=>el.textContent=initial);
@@ -81,15 +105,31 @@ function applyAppearance(value){
     const mark=document.querySelector('#accountButton .logo');
     if(mark)mark.textContent=accountInitials(companyName());
   }
+  for(const el of document.querySelectorAll('#accountButton .logo,.ap-title .logo')){
+    el.classList.toggle('company-image',!!pref.logo);
+    if(pref.logo){
+      const img=document.createElement('img');
+      img.alt='Company logo';img.src=pref.logo;
+      img.onerror=()=>{if(el.contains(img)){el.classList.remove('company-image');el.textContent=initial}};
+      el.replaceChildren(img);
+    }
+  }
   document.title=companyTitle(pref.name)+' — Inventory Management';
 }
 
 function appearancePage(){
   const saved=getAppearance(data.appearance);
+  const layout={...layoutDefaults,...saved};
+  const choose=(key,label,items)=>`<label>${label}<select id="${key}">${items.map(([v,title])=>`<option value="${v}" ${layout[key]===v?'selected':''}>${title}</option>`).join('')}</select></label>`;
   const previewRows=data.products.slice(0,3).map(p=>`<li><span>${esc(p.sku)}</span><strong>${fmt(p.stock)}</strong></li>`).join('');
   return `<form id="appearanceForm" class="panel ap-form">
     <div class="ap-grid">
       <div class="ap-fields">
+        <label class="ap-label" for="companyFile">Company logo</label>
+        <input type="hidden" id="companyLogo" value="${esc(saved.logo||'')}">
+        <div class="company-upload"><input id="companyFile" type="file" accept="image/png,image/jpeg,image/webp">
+          <button type="button" class="secondary" id="removeLogo">Remove logo</button></div>
+        <p id="logoNote" role="status">PNG, JPG or WebP · Up to 5 MB</p>
         <label class="ap-label" for="storeName">Store name</label>
         <input type="text" id="storeName" name="storeName" value="${esc(saved.name)}" maxlength="60" required autocomplete="off" placeholder="Enter your store name">
         <fieldset class="ap-section">
@@ -115,6 +155,24 @@ function appearancePage(){
           <label class="ap-label" for="storeFont">Font</label>
           <select id="storeFont">${Object.entries(storeFonts).map(([key,[title]])=>`<option value="${key}" ${key===saved.font?'selected':''}>${esc(title)}</option>`).join('')}</select>
         </div>
+        <fieldset class="ap-section">
+          <legend>Workspace background</legend>
+          <div class="layout-options">
+            ${choose('backdrop','Style',[['auto','Match theme'],['solid','Light solid'],['gradient','Gradient']])}
+            <label data-tint ${layout.backdrop==='auto'?'hidden':''}>Base color<input type="color" id="startTint" value="${layout.startTint}"></label>
+            <label data-gradient ${layout.backdrop!=='gradient'?'hidden':''}>End color<input type="color" id="endTint" value="${layout.endTint}"></label>
+            <div data-gradient ${layout.backdrop!=='gradient'?'hidden':''}>${choose('angle','Direction',[['135','Down right'],['90','Left to right'],['180','Top to bottom'],['45','Up right']])}</div>
+          </div>
+          <small>Strong colors are softened for readability. Dark mode uses deeper shades.</small>
+        </fieldset>
+        <fieldset class="ap-section">
+          <legend>Inventory selection toolbar</legend>
+          <div class="layout-options">
+            ${choose('toolSize','Button size',[['compact','Compact'],['regular','Regular'],['large','Large']])}
+            ${choose('toolText','Text size',['12','13','14','16'].map(n=>[n,n+' px']))}
+            ${choose('toolGap','Spacing',['4','6','10','14'].map(n=>[n,n+' px']))}
+          </div>
+        </fieldset>
       </div>
       <section class="ap-preview" aria-label="Live preview">
         <h2>Live preview</h2>
@@ -123,6 +181,7 @@ function appearancePage(){
           <div class="ap-summary"><div><span>Available units</span><strong>${fmt(stats().units)}</strong></div><span class="ap-count">${fmt(data.products.length)} ${data.products.length===1?'product':'products'}</span></div>
           ${previewRows?`<div class="ap-preview-head"><span>SKU</span><span>Qty</span></div><ul>${previewRows}</ul>`:''}
         </div>
+        <div class="tool-example"><span>All items ▾</span><span>Select products</span><span>Export selected</span></div>
       </section>
     </div>
     <div class="ap-buttons">
@@ -139,8 +198,12 @@ function appearanceDraft(form){
   hex.setCustomValidity(validAccent(accent)?'':'Use a six-digit hex color, for example #FFAE00.');
   const picker=form.querySelector('#storeColor');
   if(validAccent(accent))picker.value=accent;
+  const layout=Object.fromEntries(Object.keys(layoutDefaults).map(k=>[k,form.querySelector('#'+k).value]));
+  form.querySelector('[data-tint]').hidden=layout.backdrop==='auto';
+  for(const el of form.querySelectorAll('[data-gradient]'))el.hidden=layout.backdrop!=='gradient';
   const next=getAppearance({
-    name:name.value,accent:picker.value,
+    ...layout,
+    logo:form.querySelector('#companyLogo').value,name:name.value,accent:picker.value,
     font:form.querySelector('#storeFont').value,
     mode:form.querySelector('[name="displayMode"]:checked').value
   });
@@ -149,6 +212,10 @@ function appearanceDraft(form){
   return next;
 }
 function fillAppearance(form,pref){
+  for(const [k,v] of Object.entries(layoutDefaults))form.querySelector('#'+k).value=pref[k]??v;
+  form.querySelector('#companyLogo').value=pref.logo||'';
+  form.querySelector('#companyFile').value='';
+  form.querySelector('#logoNote').textContent='PNG, JPG or WebP · Up to 5 MB';
   form.querySelector('#storeName').value=pref.name;
   form.querySelector('#storeHex').value=pref.accent;
   form.querySelector('#storeFont').value=pref.font;
@@ -165,7 +232,12 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('#appearanceForm button[type="button"]');
   if(!button)return;
   const form=button.form;
-  if(button.dataset.preset){
+  if(button.id==='removeLogo'){
+    form.querySelector('#companyLogo').value='';
+    form.querySelector('#companyFile').value='';
+    form.querySelector('#logoNote').textContent='Save changes to remove the logo.';
+    appearanceDraft(form);
+  }else if(button.dataset.preset){
     form.querySelector('#storeHex').value=button.dataset.preset;
     appearanceDraft(form);
   }else if(button.id==='appearanceReset'){
@@ -177,6 +249,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{
   if(e.target.id!=='appearanceForm')return;
   e.preventDefault();
+  if(e.target.querySelector('#appearanceSave').disabled)return;
   const pref=appearanceDraft(e.target);
   if(!e.target.reportValidity())return;
   if(cloud.blocked){toast('Cloud conflict. Reload the latest workspace before saving settings.');return}
@@ -185,4 +258,25 @@ document.addEventListener('submit',e=>{
   data=next;
   fillAppearance(e.target,pref);
   toast(cloud.enabled?'Syncing settings to the workspace…':'Settings saved in this browser only.');
+});
+
+document.addEventListener('change',async e=>{
+ const input=e.target;
+ if(input.id!=='companyFile'||!input.files?.length)return;
+ const file=input.files[0],form=input.form,note=form.querySelector('#logoNote');
+ const lock=form.querySelectorAll('#companyFile,#appearanceSave,#appearanceReset,#appearanceCancel,#removeLogo');
+ try{
+   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5242880)throw Error('Choose PNG, JPG or WebP up to 5 MB.');
+   lock.forEach(el=>el.disabled=true);
+   note.textContent='Uploading logo…';
+   const image=await createImageBitmap(file);image.close();
+   const res=await fetch('/api/images'+accountQuery,{method:'POST',headers:cloudHeaders({'Content-Type':file.type}),body:file});
+   const body=await res.json();
+   if(!res.ok||!validPhotoLink(body.url))throw Error(body.error||'Upload failed.');
+   if(!form.isConnected)return;
+   form.querySelector('#companyLogo').value=body.url;
+   appearanceDraft(form);
+   note.textContent='Logo ready. Save changes to apply.';
+ }catch(err){note.textContent=err.message||'Upload failed.'}
+ finally{input.value='';lock.forEach(el=>el.disabled=false)}
 });

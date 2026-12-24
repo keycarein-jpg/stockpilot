@@ -88,6 +88,17 @@ export default {async fetch(request,env){
    const id = url.searchParams.get('account') ?? 'shared';
    if (url.searchParams.getAll('account').length>1) return json({error:'Choose one account.'},400);
    const key=workspaceId(user,id);
+   if(path==='/api/weekly'){
+     const reportOwner='brand:'+encodeURIComponent(user)+':';
+     if(request.method==='GET')return json(await env.DB.prepare('SELECT recipient,weekday,enabled FROM weekly_schedule WHERE workspace=?').bind(reportOwner).first()||{recipient:env.REPORT_OWNER===user?(env.REPORT_RECIPIENT||''):'',weekday:1,enabled:0});
+     if(request.method!=='PUT')return json({error:'Method not allowed'},405);
+     const v=await request.json().catch(()=>null);
+     if(!v||typeof v.enabled!=='boolean'||!Number.isInteger(v.weekday)||v.weekday!==1||
+       typeof v.recipient!=='string'||v.recipient.length>254||
+       ((v.enabled||v.recipient)&&!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.recipient)))return json({error:'Enter one valid email address.'},400);
+     await env.DB.prepare('INSERT INTO weekly_schedule VALUES(?,?,?,?,?,?) ON CONFLICT(workspace) DO UPDATE SET owner=excluded.owner,recipient=excluded.recipient,weekday=excluded.weekday,enabled=excluded.enabled,changed=excluded.changed').bind(reportOwner,user,v.recipient,v.weekday,Number(v.enabled),new Date().toISOString()).run();
+     return json({saved:true});
+   }
    if (path==='/api/workspace' && request.method==='GET') {
      const accounts=await accountList(env.DB,user);
      if (!accounts.some(a=>a.id===id)) return json({error:'Account not found'},404);

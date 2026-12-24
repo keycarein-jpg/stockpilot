@@ -264,3 +264,29 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 :is(.short-card,.inv-product)>.inactive-mark{position:absolute;top:12px;left:12px;z-index:2}
 .short-card>.inactive-mark{left:auto;right:12px}
 .inv-work .inv-pagebar{margin:14px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+.inv-cards{align-items:start}
+.inv-card,.inv-card:has(.pick-box){padding:0;overflow:hidden}
+.inv-card:hover,.inv-card:focus-within{border-color:var(--blue)}
+.inv-card summary{display:grid;gap:6px;padding:14px;cursor:pointer;overflow-wrap:anywhere;list-style:none}
+.inv-card summary::-webkit-details-marker{display:none}
+.inv-card summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.inv-card summary .short-photo{display:grid;place-items:center;height:170px;width:100%;background:#f6f8fb;border-radius:9px;margin-bottom:6px}
+.inv-card summary img{width:100%;height:170px;object-fit:contain}
+.inv-card summary svg{width:42px;height:42px;color:#8091a6}
+.inv-card small,.grid-meta{color:#53657b;font-size:.875rem}
+.grid-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.grid-meta b{color:var(--blue);font-size:1rem}
+.inv-card dl,.inv-card .inv-actions{margin:0 14px 14px}
+
+#pick-bar .pick-tools{margin:6px 0;gap:var(--tool-gap,6px);font-size:var(--tool-text,.8125rem)}
+#pick-bar .pick-tools .actions{gap:var(--tool-gap,6px);margin:0;flex-wrap:wrap}
+#pick-bar .pick-tools :is(button,select){font-size:var(--tool-text,.8125rem);min-height:var(--tool-height,29px);line-height:1.3;padding:4px 9px}
+#pick-bar .pick-tools select{min-width:120px}
+#pick-bar .pick-tools .pick-icon{width:var(--tool-height,29px);height:var(--tool-height,29px);padding:0}
+#pick-bar .pick-tools .inv-link{padding-inline:3px}
+@media(pointer:coarse){#pick-bar .pick-tools :is(button,select){min-height:max(36px,var(--tool-height,29px))}}
+#inv-results .pick-icon{display:grid;place-items:center;cursor:pointer;border:1px solid var(--control-line);color:var(--action-ink);background:var(--surface);width:30px;height:30px;border-radius:7px;padding:0;margin:auto}
+#inv-results .pick-icon:is(:hover,[aria-pressed=true]){background:var(--action-soft);border-color:var(--action-ink)}
+#inv-results .pick-icon[aria-pressed=true]{color:white;background:var(--action-ink)}
+#inv-results .select-head{width:42px;text-align:center}
+#inv-results .grid-pick{display:inline-flex;align-items:center;gap:7px;font-size:.84rem;margin-bottom:8px}

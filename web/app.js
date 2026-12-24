@@ -8,14 +8,14 @@ function toast(msg){let t=$('#toast');t.textContent=msg;t.style.display='block';
 const reorder=p=>Math.ceil((p.monthlySales===null||p.monthlySales===undefined?p.units/15:p.monthlySales/30)*p.lead+p.safety), status=p=>p.stock===0?'out':p.stock<=reorder(p)?'low':'in', eligible=p=>p.orders>=5&&p.bb>30;
 const badge=p=>'<span class="badge '+({out:'red',low:'orange',in:'green'}[status(p)])+'">'+({out:'Out of stock',low:'Low stock',in:'In stock'}[status(p)])+'</span>';
 const stats=()=>{let ps=data.products, eligiblePs=ps.filter(eligible), known=eligiblePs.length>0&&eligiblePs.every(p=>p.views!==null&&p.oosViews!==null), views=eligiblePs.reduce((s,p)=>s+(p.views||0),0), oos=eligiblePs.reduce((s,p)=>s+(p.oosViews||0),0);return {all:ps.length,out:ps.filter(p=>status(p)==='out').length,low:ps.filter(p=>status(p)==='low').length,units:ps.reduce((s,p)=>s+p.stock,0),eligible:eligiblePs.length,rate:known&&views>0?oos/views*100:null,views,oos}}
-const titles={expenses:['Company expenses','Track spending and review payments by category.'],settings:['Appearance','Your changes are visible here before you save them to this workspace.'],dashboard:['Business overview','Stock, orders and activity across all warehouses.'],inventory:['All inventory','Search and manage every SKU and ASIN.'],alerts:['Stock alerts','Prioritize out-of-stock and low-stock items.'],lots:['Boxes & lots','Assign quantities to physical boxes, lot numbers and barcode labels.'],scan:['Bulk stock transactions','Scan or select multiple products and process stock movements together.'],movements:['Stock movements','Track every stock adjustment across your products.'],reports:['Reports & backup','Import, export and protect your inventory records.'],contacts:['Customers & suppliers','Manage your business contacts.'],purchase:['Purchase orders','Order stock and record receipts.'],sales:['Sales orders','Ship orders and manage customer returns.'],warehouses:['Warehouses','Track physical stock across locations.'],transfers:['Stock transfers','Transfer stock between warehouses.'],integrations:['Cloud & integrations','Manage cloud synchronization and marketplace imports.']};
+const titles={expenses:['Company expenses','Track spending and review payments by category.'],settings:['Appearance','Your changes are visible here before you save them to this workspace.'],dashboard:['Business overview','Stock, orders and activity across all warehouses.'],inventory:['Manage All Inventory','Search and manage every SKU and ASIN.'],alerts:['Stock alerts','Prioritize out-of-stock and low-stock items.'],lots:['Boxes & lots','Assign quantities to physical boxes, lot numbers and barcode labels.'],scan:['Bulk stock transactions','Scan or select multiple products and process stock movements together.'],movements:['Stock movements','Track every stock adjustment across your products.'],reports:['Reports & backup','Import, export and protect your inventory records.'],contacts:['Customers & suppliers','Manage your business contacts.'],purchase:['Purchase orders','Order stock and record receipts.'],sales:['Sales orders','Ship orders and manage customer returns.'],warehouses:['Warehouses','Track physical stock across locations.'],transfers:['Stock transfers','Transfer stock between warehouses.'],integrations:['Cloud & integrations','Manage cloud synchronization and marketplace imports.']};
 function go(v,f='all'){stopCamera();view=v;query='';resetInventory(f);render()}
 function render(){
  applyAppearance(data.appearance);
  document.documentElement.dataset.page=view;
  $('#sectionName').textContent=view==='expenses'?'FINANCE':view==='settings'?'SETTINGS':'INVENTORY';
  $('#appearanceLink').setAttribute('aria-current',view==='settings'?'page':'false');
- let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])()}
+ let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])();if(view==='reports')setupWeekly()}
 function stat(label,val,sub,cls='',icon='▤'){return '<div class="stat"><div class="top">'+label+'<span class="symbol">'+icon+'</span></div><strong class="'+cls+'">'+val+'</strong><small>'+sub+'</small></div>'}
 let overviewDays=0;
 function orderSummary(type,days=0,now=new Date()){
@@ -107,11 +107,11 @@ function dashboard(){
   </div>`;
 }
 function movements(){return '<section class="panel"><div class="panelhead"><h2>Stock history</h2><button class="secondary" data-act="export-moves">↓ Export history</button></div><div class="tablewrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>SKU</th><th>Action</th><th>Lot / Box</th><th>Barcode</th><th>Before</th><th>Quantity change</th><th>New stock</th><th>Note</th></tr></thead><tbody>'+[...data.moves].reverse().map(m=>'<tr><td>'+esc(new Date(m.date).toLocaleString('en-IN'))+'</td><td class="code-num">'+esc(m.batchId||'—')+'</td><td>'+esc(m.sku)+'</td><td>'+esc(m.type)+'</td><td>'+esc(m.lot||'—')+'</td><td>'+esc(m.barcode||'—')+'</td><td>'+(m.after-m.delta)+'</td><td class="'+(m.delta<0?'red':'green')+'">'+(m.delta>0?'+':'')+m.delta+'</td><td>'+m.after+'</td><td>'+esc(m.note)+'</td></tr>').join('')+'</tbody></table>'+(!data.moves.length?'<div class="empty">No stock movements recorded yet. Use ± Stock in inventory.</div>':'')+'</div></section>'}
-function reports(){return '<div class="reportgrid"><section class="panel"><h2>Export inventory</h2><p>Download an Excel workbook with all products, stock, lot and box barcodes, and stock movements.</p><button class="secondary" data-act="export">Export Excel (.xlsx)</button></section><section class="panel"><h2>Workspace backup</h2><p>Save all product records and movement history as JSON. Restore only from a trusted StockPilot backup.</p><button class="secondary" data-act="backup">Download backup</button> <button class="secondary" data-act="restore">Restore</button></section><section class="panel"><h2>Amazon OOS methodology</h2><p>For offers with at least 5 orders in 15 days and Buy Box &gt;30%, enter total historical views and views while out of stock for the same evaluation period. This is an estimate from imported data, not the official Amazon metric.</p></section></div>'}
-const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','Available quantity','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
+function reports(){return '<div class="reportgrid">'+weeklyPanel()+'<section class="panel"><h2>Export inventory</h2><p>Download an Excel workbook with all products, stock, lot and box barcodes, and stock movements.</p><button class="secondary" data-act="export">Export Excel (.xlsx)</button></section><section class="panel"><h2>Workspace backup</h2><p>Save all product records and movement history as JSON. Restore only from a trusted StockPilot backup.</p><button class="secondary" data-act="backup">Download backup</button> <button class="secondary" data-act="restore">Restore</button></section><section class="panel"><h2>Amazon OOS methodology</h2><p>For offers with at least 5 orders in 15 days and Buy Box &gt;30%, enter total historical views and views while out of stock for the same evaluation period. This is an estimate from imported data, not the official Amazon metric.</p></section></div>'}
+const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['productTag','Product Tag','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','Available quantity','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
 let submit;
 function modal(title,html,fn,label='Save'){ $('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#save').textContent=label;submit=fn;$('#dlg').showModal()}
-function productModal(p){let a=p||{name:'',sku:'',asin:'',brand:((view==='inventory'||view==='alerts')&&invFilters.brand)||accountBrand('KeyCare'),color:'',channel:'FBA',stock:0,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,monthlySales:null,barcode:'',costPrice:0,salePrice:0,image:'',lots:[]};modal(p?'Edit product':'Add product',simpleProductFields(a,!!p)+(p?'<p class="note">To remove this SKU, <button type="button" class="mini" data-act="delete" data-sku="'+esc(p.sku)+'">delete product</button>.</p>':''),fd=>{if(!p&&fd.get('useVariants')){try{if(fd.get('pendingOptions')?.trim())throw Error('Click Add options before saving.');const count=saveVariants(fd);render();toast(count+' variants saved.');return}catch(err){$('#variantError').textContent=err.message;throw err}}let q={};for(let [k,l,t] of fields){let v=fd.get(k).trim();q[k]=t==='number'?(v===''?null:Number(v)):v}if(!p&&!q.sku&&q.name)q.sku=skuProposal([q.name,q.color].filter(Boolean).join('-'),new Set([...peUsed(),q.barcode]));if(!q.name||!q.sku||!q.brand)throw Error('Product name, SKU and brand are required.');if(!p&&data.products.some(x=>x.sku===q.sku))throw Error('SKU already exists.');if(q.oosViews!==null&&(q.views===null||q.oosViews>q.views))throw Error('Out-of-stock views must not exceed total views.');if(!p&&!q.barcode)q.barcode=newWarehouseCode('PR',new Set(barcodeEntries().map(x=>x.code)));q.image=fd.get('image')||'';if(!validPhotoLink(q.image))q.image='';validateBarcode(q.barcode,p?.sku);if(p&&q.stock-p.stock+warehouseStock(p,MAIN)<lotAt(p,MAIN))throw Error('Stock cannot be reduced below Main Warehouse loose stock. Use stock adjustments for other warehouses.');if(p){if(fd.get('itemActivity'))q.active=fd.get('itemActivity')==='active';let old=p.stock;Object.assign(p,q);if(p.stock!==old)log(p,old,'Edit','Quantity updated');}else {q.lots=[];data.products.push(q);}if(!p&&q.stock)log(q,0,'Opening stock','Product added');save();render();toast('Product saved · '+q.sku);},p?'Save changes':'Save product');if(!p){const name=$('#singleFields')?.closest?.('.product-editor')?.querySelector('[name=name]');name?.focus()}}
+function productModal(p){let a=p||{name:'',sku:'',asin:'',brand:((view==='inventory'||view==='alerts')&&invFilters.brand)||accountBrand('KeyCare'),color:'',channel:'FBA',stock:0,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,monthlySales:null,barcode:'',costPrice:0,salePrice:0,image:'',lots:[]};modal(p?'Edit product':'Add product',simpleProductFields(a,!!p)+(p?'<p class="note">To remove this SKU, <button type="button" class="mini" data-act="delete" data-sku="'+esc(p.sku)+'">delete product</button>.</p>':''),fd=>{if(!p&&fd.get('useVariants')){try{if(fd.get('pendingOptions')?.trim())throw Error('Click Add options before saving.');const count=saveVariants(fd);render();toast(count+' variants saved.');return}catch(err){$('#variantError').textContent=err.message;throw err}}let q={};for(let [k,l,t] of fields){let v=(fd.get(k)??'').trim();q[k]=t==='number'?(v===''?null:Number(v)):v}if(!p&&!q.sku&&q.name)q.sku=skuProposal([q.name,q.color].filter(Boolean).join('-'),new Set([...peUsed(),q.barcode]));if(!q.name||!q.sku||!q.brand)throw Error('Product name, SKU and brand are required.');if(!p&&data.products.some(x=>x.sku===q.sku))throw Error('SKU already exists.');if(q.oosViews!==null&&(q.views===null||q.oosViews>q.views))throw Error('Out-of-stock views must not exceed total views.');if(!p&&!q.barcode)q.barcode=newWarehouseCode('PR',new Set(barcodeEntries().map(x=>x.code)));q.image=fd.get('image')||'';if(!validPhotoLink(q.image))q.image='';validateBarcode(q.barcode,p?.sku);if(p&&q.stock-p.stock+warehouseStock(p,MAIN)<lotAt(p,MAIN))throw Error('Stock cannot be reduced below Main Warehouse loose stock. Use stock adjustments for other warehouses.');if(p){if(fd.get('itemActivity'))q.active=fd.get('itemActivity')==='active';let old=p.stock;Object.assign(p,q);if(p.stock!==old)log(p,old,'Edit','Quantity updated');}else {q.lots=[];data.products.push(q);}if(!p&&q.stock)log(q,0,'Opening stock','Product added');save();render();toast('Product saved · '+q.sku);},p?'Save changes':'Save product');if(!p){const name=$('#singleFields')?.closest?.('.product-editor')?.querySelector('[name=name]');name?.focus()}}
 function log(p,previous,type,note,lot='',barcode=''){data.moves.push({date:new Date().toISOString(),sku:p.sku,type,delta:p.stock-previous,after:p.stock,note,lot,barcode})}
 function adjust(p){modal('Adjust stock — '+p.sku,'<p>Current available: <strong>'+p.stock+' units</strong> · unassigned: '+unassigned(p)+'</p><div class="fields" style="margin-top:14px"><label class="field wide">Stock location<select name="lot">'+locationOptions(p)+'</select></label><label class="field">Movement<select name="type"><option>Stock in</option><option>Stock out</option><option>Customer return</option><option>Set quantity</option></select></label><label class="field">Quantity<input type="number" name="qty" min="0" step="1" required></label><label class="field wide">Note<input name="note" placeholder="Purchase, sale, correction..."></label></div>',fd=>{moveStock(p,fd.get('lot'),fd.get('type'),Number(fd.get('qty')),fd.get('note'));save();render();toast('Stock updated.');},'Update stock')}
 function download(name,content,type='text/csv'){let blob=new Blob([content],{type}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=accountFile(name);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
@@ -130,7 +130,7 @@ function exportInventory(){downloadWorkbook(accountFile('stockpilot-inventory.xl
  });toast('Excel workbook downloaded.')}
 function parseCSV(text){text=text.replace(/^\uFEFF/,'');let sep=text.split(/\r?\n/)[0].includes('\t')?'\t':',',rows=[],row=[],v='',quoted=false;for(let i=0;i<text.length;i++){let c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){v+='"';i++}else quoted=!quoted}else if(!quoted&&c===sep){row.push(v);v=''}else if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))rows.push(row);row=[];v=''}else v+=c}if(quoted)throw Error('Unclosed quote in CSV.');row.push(v);if(row.some(x=>x.trim()))rows.push(row);return rows}
 const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
-const aliases={name:['name','productname','itemname','title','producttitle'],sku:['sku','sellersku','merchantsku'],asin:['asin','asin1','childasin','productid'],brand:['brand'],category:['category','categoryoptional','productcategory','itemtype'],color:['color','colour','colorname','colourname','productcolor','productcolour','coloroptional'],channel:['channel','fulfillmentchannel','fulfilmentchannel'],monthlySales:['monthlysales','monthlyunits','averagemonthlysales'],barcode:['barcode','barcodenumber','ean','upc'],costPrice:['costprice','costpriceinr','purchaseprice'],salePrice:['saleprice','sellingprice','sellingpriceinr'],stock:['stock','quantity','availablequantity','available','afnfulfillablequantity','mfnfulfillablequantity'],orders:['orders','totalorderitems','orders15days'],units:['units','unitsordered','unitssold'],bb:['bb','featuredofferbuyboxpercentage','featuredofferpercentage','buyboxpercentage','bbwinrate'],lead:['lead','leadtime','replenishmentdays'],safety:['safety','safetystock'],views:['views','pageviewstotal','pageviews','totalpageviews'],oosViews:['oosviews','outofstockviews']};
+const aliases={name:['name','productname','itemname','title','producttitle'],sku:['sku','sellersku','merchantsku'],asin:['asin','asin1','childasin','productid'],brand:['brand'],productTag:['producttag','tag','tags'],category:['category','categoryoptional','productcategory','itemtype'],color:['color','colour','colorname','colourname','productcolor','productcolour','coloroptional'],channel:['channel','fulfillmentchannel','fulfilmentchannel'],monthlySales:['monthlysales','monthlyunits','averagemonthlysales'],barcode:['barcode','barcodenumber','ean','upc'],costPrice:['costprice','costpriceinr','purchaseprice'],salePrice:['saleprice','sellingprice','sellingpriceinr'],stock:['stock','quantity','availablequantity','available','afnfulfillablequantity','mfnfulfillablequantity'],orders:['orders','totalorderitems','orders15days'],units:['units','unitsordered','unitssold'],bb:['bb','featuredofferbuyboxpercentage','featuredofferpercentage','buyboxpercentage','bbwinrate'],lead:['lead','leadtime','replenishmentdays'],safety:['safety','safetystock'],views:['views','pageviewstotal','pageviews','totalpageviews'],oosViews:['oosviews','outofstockviews']};
 function importText(text,review=false,asVariants=false){let [heads,...rows]=parseCSV(text);if(!heads||!rows.length)throw Error('No data rows found.');let h=heads.map(norm),familyData;const map={};
 const variantBatch=asVariants||h.some(k=>['parentproduct','variantfamily','variationgroup','parentname'].includes(k));
 if(variantBatch){
@@ -259,7 +259,7 @@ document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b
 initializeCloud();
 
 function simpleProductFields(a,p){
-  const field=([k,l,t])=>'<label class="field '+(k==='name'?'wide':'')+'">'+l+(t==='select'?'<select name="'+k+'">'+['FBA','FBM','Other'].map(c=>'<option '+(a[k]===c?'selected':'')+'>'+c+'</option>').join('')+'</select>':'<input name="'+k+'" '+(k==='brand'?'list="brandNames" ':'')+'type="'+t+'" value="'+esc(a[k])+'" '+(t==='number'?'min="0" step="'+(['bb','costPrice','salePrice'].includes(k)?'0.01':'1')+'" ':'')+(k==='bb'?'max="100" ':'')+(!['sku','asin','views','oosViews','monthlySales','barcode','category','color'].includes(k)?'required ':'')+(k==='sku'?(p?'readonly':'placeholder="Auto if blank"'):'')+'>')+'</label>';
+  const field=([k,l,t])=>'<label class="field '+(k==='name'?'wide':'')+'">'+l+(t==='select'?'<select name="'+k+'">'+['FBA','FBM','Other'].map(c=>'<option '+(a[k]===c?'selected':'')+'>'+c+'</option>').join('')+'</select>':'<input name="'+k+'" '+(k==='brand'?'list="brandNames" ':'')+'type="'+t+'" value="'+esc(a[k])+'" '+(t==='number'?'min="0" step="'+(['bb','costPrice','salePrice'].includes(k)?'0.01':'1')+'" ':'')+(k==='bb'?'max="100" ':'')+(!['sku','asin','views','oosViews','monthlySales','barcode','category','productTag','color'].includes(k)?'required ':'')+(k==='sku'?(p?'readonly':'placeholder="Auto if blank"'):'')+'>')+'</label>';
   return productLayout(a,p,field);
 }
 
@@ -298,4 +298,105 @@ function categoryStockPanel(products){
     ${rows.length?`<div class="ov-distribution" aria-hidden="true">${rows.map((row,i)=>`<i style="width:${row.percent}%;background:${palette[i%palette.length]}"></i>`).join('')}</div>
     <ul aria-label="Category quantities and percentages" ${rows.length>5?'tabindex="0"':''}>${rows.map((row,i)=>`<li><span><i style="background:${palette[i%palette.length]}"></i>${esc(row.label)}</span><span>${fmt(row.units)} ${row.units===1?'unit':'units'}</span><strong>${share(row.percent)}</strong></li>`).join('')}</ul>`:'<p>No products yet.</p>'}
   </div>`;
+}
+
+const weekDays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function weekRange(now=Date.now()){
+ const day=86400000,offset=19800000,end=Math.floor((now+offset)/day)*day-offset;
+ const label=t=>new Date(t+offset).toISOString().slice(0,10);
+ return {start:end-7*day,end,label:label(end-7*day)+' to '+label(end-day)};
+}
+function weekSheets(d,range){
+ const events=d.moves.filter(m=>Date.parse(m?.date)>=range.start&&Date.parse(m.date)<range.end);
+ const tags=new Map(d.products.map(p=>[p.sku,String(p.productTag||'').trim()||'Untagged']));
+ const groups=new Map();
+ function group(sku){
+   const tag=tags.get(sku)||'Untagged';
+   if(!groups.has(tag))groups.set(tag,{tag,items:[],events:[],inQty:0,outQty:0,stock:0});
+   return groups.get(tag);
+ }
+ for(const p of d.products){const g=group(p.sku);g.items.push(p);g.stock+=p.stock}
+ for(const m of events){
+   const g=group(m.sku);g.events.push(m);
+   if(m.delta>0)g.inQty+=m.delta;else if(m.delta<0)g.outQty-=m.delta;
+ }
+ const sorted=[...groups.values()].sort((a,b)=>a.tag.localeCompare(b.tag,'en-IN'));
+ return {
+ 'Product Tag Summary':[['Product Tag','SKUs','Available now','Stock in','Stock out','Net change'],...sorted.map(g=>[g.tag,g.items.length,g.stock,g.inQty,g.outQty,g.inQty-g.outQty])],
+ 'Current stock':[['Product Tag','SKU','Product','Color','Available now'],...sorted.flatMap(g=>g.items.map(p=>[g.tag,p.sku,p.name,p.color||'',p.stock]))],
+ 'Weekly movements':[['Product Tag','Date and time (IST)','SKU','Action','Quantity change'],...sorted.flatMap(g=>g.events.map(m=>[g.tag,new Date(Date.parse(m.date)+19800000).toISOString().slice(0,19).replace('T',' '),m.sku,m.type,m.delta]))]};
+
+}
+function weeklyPanel(){
+ return `<section class="panel weekly-panel"><h2>Weekly inventory report</h2>
+ <p>All companies · ${weekRange().label} (IST)</p>
+ <p>Stock grouped by company and current Product Tag and stock movements from the last 7 complete days.</p>
+ <button type="button" class="secondary" id="downloadWeek">Export all companies (.xlsx)</button>
+ <button type="button" id="sampleWeek" class="secondary">Download sample</button>
+ <hr><h3>Automatic email · Pending activation</h3><p>Monday at 9 AM IST. You can save a recipient now. Delivery is off until the scheduling account is connected and you enable email.</p>
+ <form id="weekForm"><fieldset disabled>
+ <label class="field">Send to<input type="email" name="recipient" maxlength="254" placeholder="name@company.com"></label>
+ <label class="field">Every Monday at 9 AM IST<select hidden name="weekday">${weekDays.map((d,i)=>`<option value="${i}">${d}</option>`).join('')}</select></label>
+ <label class="week-switch"><input type="checkbox" name="enabled" disabled> Email one Excel report for all companies</label>
+ <button class="primary" type="submit">Save recipient</button></fieldset>
+ <p role="status">Loading schedule…</p></form></section>`;
+}
+async function weeklyRequest(options={}){
+ const res=await fetch('/api/weekly',options);
+ const value=await res.json();
+ if(!res.ok)throw Error(value.error||'Schedule unavailable');
+ return value;
+}
+async function setupWeekly(){
+ const form=document.querySelector('#weekForm');if(!form)return;
+ const fields=form.querySelector('fieldset'),msg=form.querySelector('[role=status]'),{recipient,weekday,enabled}=form.elements;
+ document.querySelector('#sampleWeek').onclick=()=>exportCompanies(true);
+ document.querySelector('#downloadWeek').onclick=async e=>{
+   const button=e.currentTarget;button.disabled=true;
+   try{await exportCompanies(false)}catch{toast('Could not load all companies. Check cloud sync and retry.')}
+   finally{button.disabled=false}
+ };
+ try{
+   const s=await weeklyRequest();
+   recipient.value=s.recipient;weekday.value=s.weekday;enabled.checked=!!s.enabled;
+   fields.disabled=false;describe();
+ }catch{msg.textContent='Connect to StockPilot online to manage email schedules.';return}
+ form.oninput=()=>msg.textContent='Unsaved schedule changes';
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(enabled.checked&&!recipient.value.trim()){msg.textContent='Enter the recipient email first.';recipient.focus();return}
+  const body=JSON.stringify({recipient:recipient.value.trim(),weekday:Number(weekday.value),enabled:enabled.checked});
+  fields.disabled=true;msg.textContent='Saving…';
+  try{await weeklyRequest({method:'PUT',headers:{'Content-Type':'application/json','X-StockPilot':'1'},body});describe()}
+  catch(err){msg.textContent='Could not save. '+err.message}
+  finally{fields.disabled=false}
+ };
+}
+async function exportCompanies(sample){
+ const range=weekRange(),sheets={'Companies':[['Company','Period (IST)','SKUs','Units now','Movements']]};
+ const list=sample?[{name:'Main account'},{name:'Keyzone'},{name:'Stellar Drive'}]:await (async()=>{
+   const res=await fetch('/api/accounts');if(!res.ok)throw Error();return (await res.json()).accounts;
+ })();
+ for(const [i,company] of list.entries()){
+   let d;
+   if(sample){
+     const sku='SAMPLE-0'+(i+1);
+     d={products:[{sku,name:['Key cover','Leather cover','Dashcam'][i],productTag:'Bestseller',color:'Black',stock:40+i*10},
+       {sku:sku+'-B',name:['Flip key','Suede cover','Car charger'][i],productTag:'New launch',color:'Blue',stock:15+i},
+       {sku:sku+'-C',name:['Smart key','Key strap','Holder'][i],productTag:'Bestseller',color:'Grey',stock:5+i}],
+       moves:[{sku:sku+'-B',date:new Date(range.start+35000000).toISOString(),type:'Stock in',delta:5},{sku,date:new Date(range.start+36000000).toISOString(),type:'Stock in',delta:12},{sku,date:new Date(range.start+135000000).toISOString(),type:'Stock out',delta:-2}]};
+   }else{
+     const res=await fetch('/api/workspace?account='+encodeURIComponent(company.id));
+     if(!res.ok)throw Error();
+     d=(await res.json()).data;
+     if(!d||d.demo)d={products:[],moves:[]};
+   }
+   const parts=weekSheets(d,range);
+   sheets.Companies.push([company.name,range.label,d.products.length,d.products.reduce((n,p)=>n+p.stock,0),parts['Weekly movements'].length-1]);
+   for(const [key,[header,...rows]] of Object.entries(parts)){
+     sheets[key]??=[['Company',...header]];
+     for(const row of rows)sheets[key].push([company.name,...row]);
+   }
+ }
+ downloadWorkbook((sample?'SAMPLE-':'')+'All-companies-by-tag-'+range.label+'.xlsx',sheets);
 }

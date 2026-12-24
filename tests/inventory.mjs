@@ -68,7 +68,7 @@ for (const mode of ['table','cards']) {
   assert.match(html, /data-act="adjust"/);
   assert.match(html, /data-act="edit"/);
   assert.equal(/<table\b/.test(html), mode === 'table');
-  assert.doesNotMatch(run("invPrefs.columns = ['stock']; inventory()"), /ASIN-B|data-monthly=|data-act="(?:adjust|edit)"/);
+  assert.doesNotMatch(run("invPrefs.columns = ['stock']; inventory()").replace(/<\/summary>[\s\S]*?<\/details>/g,""), /ASIN-B|data-monthly=|data-act="(?:adjust|edit)"/);
   assert.doesNotMatch(run('invPrefs.columns = []; inventory()'), /data-monthly=|ASIN-B/);
 }
 assert.match(run('dashboard()'), /ASIN-B/, 'Dashboard stays independent of hidden inventory columns');
@@ -119,7 +119,7 @@ for(const value of ['Private title','X','Wine &lt;red&gt; &amp; gold','1,234'])a
 for(const mode of ['cards','table']){
   context.mode=mode;
   assert.match(run("Object.assign(invPrefs,{mode,columns:['color']});invResults(inventoryRows())"), /Wine &lt;red&gt;/);
-  assert.doesNotMatch(run("invPrefs.columns=['stock'];invResults(inventoryRows())"),/Wine/);
+  assert[mode==="cards"?"match":"doesNotMatch"](run("invPrefs.columns=['stock'];invResults(inventoryRows())"),/Wine/);
 }
 console.log('Product-only layout and color checks passed');
 
@@ -208,6 +208,7 @@ run(`data=normalizeWorkspace({moves:[],products:[
 assert.match(run("inventory()"),/short-list/);
 assert.match(run("inventory()"),/aria-label="Product variations"/);
 assert.match(run("invPrefs.mode='cards';inventory()"),/Selling price/);
+const summary=run("inventory()").split("<article class=\"inv-card\">")[1].split("</summary>")[0];assert.match(summary,/Qty /);assert.doesNotMatch(summary,/Selling price|Cost price|Monthly sales/);
 assert.match(run("invPrefs.mode='variants';inventory()"),/2 variants · 20 units/);
 assert.equal(run("inventoryRows().length"),2);
 assert.equal(run("invFilters.search='Red';inventoryRows().length"),1);
@@ -234,3 +235,7 @@ assert.match(inactivePage,/data-pick-action="all"/);
 assert.equal((inactivePage.match(/data-page-limit/g)||[]).length,1);
 assert.ok(inactivePage.indexOf('inv-pagebar')>inactivePage.indexOf('item-strip'));
 assert.equal(run("itemState='active';inventoryRows().length"),155);
+run("resetInventory();invPrefs.mode='table';invPrefs.detailed=true;invPrefs.columns=['name','productTag','stock'];data.products[0].productTag='RareFind';invFilters.search='RareFind';itemState='all'");
+assert.equal(run('inventoryRows().length'),1);
+assert.doesNotMatch(run('pickToolbar(inventoryRows())'),/data-pick-action="all"/);
+assert.match(run('inventory()'),/<thead>[^]*data-pick-action="all"[^]*Product \/ SKU[^]*Product Tag[^]*RareFind/);

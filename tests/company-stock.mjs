@@ -256,9 +256,10 @@ assert.doesNotMatch(overview,/Amazon OOS|Stock at cost|At selling price|Import C
 assert.match(overview,/Highest stock/);
 const manual=await openCompany('shared');
 manual.app.productModal();
-manual.submit({name:'Fast item',brand:'KC',sku:'',stock:'5',channel:'Other',costPrice:'12',salePrice:'15',color:'Red',category:'',barcode:'',asin:'',lead:'7',safety:'5',orders:'0',units:'0',bb:'0',monthlySales:'',views:'',oosViews:'',image:''});
+manual.submit({name:'Fast item',productTag:'Premium',brand:'KC',sku:'',stock:'5',channel:'Other',costPrice:'12',salePrice:'15',color:'Red',category:'',barcode:'',asin:'',lead:'7',safety:'5',orders:'0',units:'0',bb:'0',monthlySales:'',views:'',oosViews:'',image:''});
 await manual.saved();
 assert.equal(manual.snapshot().products.at(-1).sku,'FAST-ITEM-RED');
+assert.equal(manual.snapshot().products.at(-1).productTag,'Premium');
 const uploads=await openCompany('shared');
 const sheet='Parent product,Brand,SKU,Color,Model,Size,Stock,Cost price,Selling price,Barcode,ASIN,Category,Item name\nCase,KC,C01,Black,Innova,L,11,12,24,,,,\nCase,KC,C02,Blue,Innova,L,8,15,30,,,,';
 assert.throws(()=>uploads.app.importText(sheet.replace('C02','C01'),true,true),/Duplicate SKU/);

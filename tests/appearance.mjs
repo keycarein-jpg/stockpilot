@@ -29,7 +29,7 @@ function browser(account="shared",cache=new Map()){
 }
 const a=browser();
 const initial={products:[{sku:'TEST-1',stock:13,warehouseStock:{main:13},lots:[]}],moves:[],warehouses:[{id:'main'}],contacts:[],orders:[],transfers:[]};
-const pref={name:'A & B Shop',mode:'dark',accent:'#FFAE00',font:'poppins'};
+const pref={logo:'/api/images/12345678-1234-4234-8234-123456789abc',backdrop:'gradient',startTint:'#FFEEDD',endTint:'#DAFAFF',angle:'90',toolSize:'large',toolGap:'10',toolText:'16',name:'A & B Shop',mode:'dark',accent:'#FFAE00',font:'poppins'};
 const seed=await api('/api/workspace',{method:'PUT',headers:{'X-StockPilot':'1'},body:JSON.stringify({revision:0,data:initial})});
 assert.equal(seed.status,200);
 await a.run('initializeCloud()');
@@ -42,6 +42,8 @@ await b.run('initializeCloud()');
 assert.equal(b.doc.title,'A & B Shop — Inventory Management');
 assert.equal(b.doc.documentElement.dataset.mode,'dark');
 assert.deepEqual(JSON.parse(b.run('JSON.stringify(data)')),{...initial,appearance:pref});
+assert.deepEqual(JSON.parse(b.run("JSON.stringify(getAppearance(data.appearance))")),pref);
+assert.equal(b.run("layoutSettings({angle:123,toolText:99,backdrop:1}).angle"),undefined);
 assert.equal(b.run("getAppearance({name:'   ',mode:'invalid',accent:'red',font:'__proto__'}).name"),'StockPilot');
 assert.equal(b.run("getAppearance({font:'constructor'}).font"),'system');
 assert.equal(b.run("getAppearance({accent:'bad'}).accent"),'#2759D8');

@@ -7,7 +7,7 @@ function normalizeWorkspace(d){
  if(!d.warehouses.some(w=>w.id===MAIN))d.warehouses.unshift({id:MAIN,name:'Main Warehouse',code:'MAIN',address:''});
  for(let k of ['contacts','orders','transfers','expenses'])if(!Array.isArray(d[k]))d[k]=[];
  for(let p of d.products){if(!Array.isArray(p.lots))p.lots=[];if(!p.warehouseStock||typeof p.warehouseStock!=='object')p.warehouseStock={main:p.stock};for(let l of p.lots)if(!l.warehouseId)l.warehouseId=MAIN;
-  if(!Number.isFinite(p.costPrice))p.costPrice=0;if(!Number.isFinite(p.salePrice))p.salePrice=0;if(typeof p.image!=='string')p.image='';if(typeof p.category!=='string')p.category='';
+  if(!Number.isFinite(p.costPrice))p.costPrice=0;if(!Number.isFinite(p.salePrice))p.salePrice=0;if(typeof p.image!=='string')p.image='';if(typeof p.productTag!=='string')p.productTag='';if(typeof p.category!=='string')p.category='';
   if(typeof p.color!=='string')p.color='';
   let sum=Object.values(p.warehouseStock).reduce((a,n)=>a+n,0);if(sum!==p.stock){let main=(p.warehouseStock.main||0)+p.stock-sum;if(main<lotAt(p,MAIN))throw Error('Stock change exceeds available Main Warehouse stock for '+p.sku);p.warehouseStock.main=main}
  }

@@ -4,6 +4,7 @@
 const invCollator = new Intl.Collator('en-IN', {numeric:true, sensitivity:'base'});
 const invColumns = [
   {id:'name', label:'Product / SKU', sort:'Name', text:true, cell:invProduct},
+  {id:'productTag',label:'Product Tag',text:true},
   {id:'color', label:'Color', text:true},
   {id:'asin', label:'ASIN', text:true},
   {id:'brand', label:'Brand', text:true, extra:true},
@@ -43,6 +44,7 @@ function readInventoryPrefs(){
   let saved;
   try {saved=JSON.parse(localStorage.getItem(scopedKey('stockpilot-inventory-layout-v1')))} catch {}
   const keys=saved?.columns;
+  if(Array.isArray(keys)&&keys.length&&!(saved.version>=3)&&!keys.includes('productTag')&&keys.includes('name')&&keys.filter(k=>invColumns.some(c=>c.id===k)).length>2)keys.push('productTag');
   // Upgrade the previous default and Show all layouts once, leaving custom choices alone.
   if(Array.isArray(keys)&&!saved.version&&invDefaultColumns.every(id=>id==='color'||keys.includes(id))&&!keys.includes('color'))keys.push('color');
   return {
@@ -53,7 +55,7 @@ function readInventoryPrefs(){
 }
 const invPrefs=readInventoryPrefs();
 function saveInventoryPrefs(){
-  try {localStorage.setItem(scopedKey('stockpilot-inventory-layout-v1'),JSON.stringify({...invPrefs,version:2}))}
+  try {localStorage.setItem(scopedKey('stockpilot-inventory-layout-v1'),JSON.stringify({...invPrefs,version:3}))}
   catch {toast('Layout changed for this session. Browser storage is unavailable.')}
 }
 function resetInventory(statusFilter='all'){
@@ -109,7 +111,7 @@ function inventoryRows(){
       const n=id==='reorder'?reorder(p):p[id];
       if(n==null||f[lo]!==''&&n<Number(f[lo])||f[hi]!==''&&n>Number(f[hi]))return false;
     }
-    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.color,p.barcode,p.variantFamily,p.variantModel,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
+    return !needle||[p.name,p.sku,p.asin,p.brand,p.category,p.productTag,p.color,p.barcode,p.variantFamily,p.variantModel,...p.lots.flatMap(l=>[l.number,l.box,l.barcode,l.lotBarcode])]
       .some(v=>String(v??'').toLowerCase().includes(needle));
   });
   const [key,order]=f.sort.split(':');
@@ -134,16 +136,22 @@ function invHeader(c,sortable){
   return `<th scope="col" ${active?'aria-sort="'+(order==='asc'?'ascending':'descending')+'"':''}><button data-inv-sort="${c.id}:${direction}" title="Sort ${c.label} ${direction==='asc'?'ascending':'descending'}">${c.label}<i class="inv-sort-mark" aria-hidden="true"></i></button></th>`;
 }
 // The overview snapshot always uses its original full set of columns.
-function table(ps,keys=invDefaultColumns.filter(id=>id!=='color'),sortable=false){
+function table(ps,keys=invDefaultColumns.filter(id=>id!=='color'&&id!=='productTag'),sortable=false){
   const cols=invColumns.filter(c=>keys.includes(c.id));
-  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${sortable&&picking?'<th>Pick</th>':''}${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${sortable&&picking?`<td>${pickBox(p)}</td>`:''}${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
+  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${sortable?'<th class="select-head">'+selectAllIcon()+'</th>':''}${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${sortable?`<td>${shortPick(p)}</td>`:''}${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
 }
 function invCards(rows,keys){
-  const cols=invColumns.filter(c=>keys.includes(c.id)&&!['name','actions'].includes(c.id));
+  const cols=invColumns.filter(c=>keys.includes(c.id)&&!["name","actions","stock","color"].includes(c.id));
   return `<div class="inv-cards">${rows.map(p=>`<article class="inv-card">${pickBox(p)}
-    ${keys.includes('name')?invProduct(p):''}
+    <details><summary title="Show or hide product details">
+      <span class="short-photo">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</span>
+      <strong>${esc(p.name)}</strong><small>SKU · ${esc(p.sku)}</small>
+      <span class="grid-meta"><span>Color · ${esc(p.color||'—')}</span><b>Qty ${fmt(p.stock)}</b></span>
+    </summary>${inactiveMark(p)}
+    ${!cols.length&&!keys.includes('actions')?`<button class="secondary" data-act="edit" data-sku="${esc(p.sku)}">Product details</button>`:''}
     ${cols.length?`<dl>${cols.map(c=>`<div data-field="${c.id}"><dt>${c.label}</dt><dd>${invCell(p,c)}</dd></div>`).join('')}</dl>`:''}
     ${keys.includes('actions')?`<div class="inv-actions">${invColumns.find(c=>c.id==='actions').cell(p)}</div>`:''}
+    </details>
   </article>`).join('')}</div>`;
 }
 
@@ -431,11 +439,15 @@ const pickedProducts=()=>data.products.filter(p=>picked.has(p.sku));
 function pickBox(p){
   return picking?`<label class="pick-box"><input type="checkbox" data-pick-sku="${esc(p.sku)}" aria-label="Select ${esc(p.sku)}" ${picked.has(p.sku)?'checked':''}></label>`:'';
 }
+function selectAllIcon(rows=inventoryRows()){
+  const shown=rows.filter(p=>picked.has(p.sku)).length;
+  return `<button class="pick-icon" data-pick-action="all" aria-label="Select all matching products across all pages" title="Select all · ${fmt(rows.length)} products across all pages" aria-pressed="${!!rows.length&&shown===rows.length}" ${rows.length?'':'disabled'}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12l3 3 7-7"/></svg></button>`;
+}
 function pickToolbar(rows){
   const count=pickedProducts().length,shown=rows.filter(p=>picked.has(p.sku)).length;
   const groups=groupNames(),disabled=count?'':'disabled';
   return `<div class="pick-tools">
-    <button class="pick-icon" data-pick-action="all" aria-label="Select all matching products across all pages" title="Select all · ${fmt(rows.length)} products across all pages" aria-pressed="${!!rows.length&&shown===rows.length}" ${rows.length?'':'disabled'}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12l3 3 7-7"/></svg></button>
+
     ${view==='inventory'?'<select aria-label="Product activity" id="item-state">'+invOptions([['all','All items'],['active','Active items'],['inactive','Inactive items']],itemState)+'</select>':''}
     <button class="secondary" data-pick-action="toggle" aria-pressed="${picking}">${picking?'Done':'Select products'}</button>
     ${groups.length?`<select aria-label="Product group" id="pick-group"><option value="">All groups</option>${invOptions(groups.map(g=>[g,g]),activeGroup)}</select>`:''}
@@ -453,6 +465,7 @@ function pickToolbar(rows){
 function updatePickBar(rows=inventoryRows()){
   const bar=$('#pick-bar');if(!bar)return;
   bar.innerHTML=pickToolbar(rows);
+  for(const b of document.querySelectorAll('#inv-results [data-pick-action="all"]'))b.setAttribute('aria-pressed',String(!!rows.length&&rows.every(p=>picked.has(p.sku))));
 }
 function selectedSheet(products){
   return [[...fields.map(f=>f[1]),'Groups','Boxed stock','Loose stock','Status'],
@@ -552,7 +565,7 @@ function saveVariants(fd){
     const barcode=v.barcode||newWarehouseCode('PR',used);used.add(barcode);
     const stock=Number(v.stock),salePrice=Number(v.salePrice),costPrice=Number(v.costPrice);
     if(!Number.isSafeInteger(stock)||stock<0||![salePrice,costPrice].every(n=>Number.isFinite(n)&&n>=0))fail('Check quantity and prices.');
-    return {sku:v.sku,name:fd.getAll('v_itemName')[i]?.trim()||[name,v.model,v.color].filter(Boolean).join(' · '),brand,category:fd.get('category').trim(),
+    return {sku:v.sku,name:fd.getAll('v_itemName')[i]?.trim()||[name,v.model,v.color].filter(Boolean).join(' · '),brand,productTag:(fd.get('productTag')||'').trim(),category:fd.get('category').trim(),
       channel:fd.get('channel'),lead:Number(fd.get('lead')),safety:Number(fd.get('safety')),color:v.color,asin:v.asin,
       variantFamily:group,variantAttribute:v.model?(fd.getAll('v_kind')[i]||fd.get('attribute')||'Model'):'Color',variantModel:v.model,inventoryGroups:[group],barcode,stock,costPrice,salePrice,
       image:validPhotoLink(image)?image:'',lots:[],orders:0,units:0,bb:0,views:null,oosViews:null,monthlySales:null};
@@ -569,7 +582,7 @@ function productLayout(a,editing,field){
   const block=keys=>keys.split(' ').map(key=>field(fields.find(f=>f[0]===key))).join('');
   return `<div class="product-editor">
     ${editing?'':'<label class="variant-switch"><input type="checkbox" id="variantSwitch" name="useVariants"> Add product with variations</label>'}
-    <div class="pe-grid pe-main">${block('name brand category')}</div>
+    <div class="pe-grid pe-main">${block('name brand category productTag')}</div>
     <fieldset id="singleFields">
       <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
       ${editing?'':'<div class="entry-tools"><button type="button" class="inv-link" data-pe="single">Generate SKU</button><span class="note">Blank SKU and barcode fields are filled automatically.</span></div>'}
@@ -706,17 +719,13 @@ function shortStock(p){
   return `<button class="short-stock ${status(p)==='out'?'red':status(p)==='low'?'orange':'green'}" title="Adjust stock" aria-label="Adjust ${esc(p.sku)} stock, ${fmt(p.stock)} units" data-act="adjust" data-sku="${esc(p.sku)}">${fmt(p.stock)}</button>`;
 }
 function compactList(rows,variants=false){
-  const headers=[['name','Name'],['sku','SKU'],['stock','Stock on hand'],['reorder','Reorder level']];
+  const headers=[['name','Name'],['sku','SKU'],['productTag','Product Tag'],['stock','Stock on hand'],['reorder','Reorder level']];
   if(variants)headers.splice(2,0,['color','Color'],['variantModel','Size / model']);
-  return `<div class="tablewrap inv-table short-list" tabindex="0"><table><thead><tr><th aria-label="Select"></th>${headers.map(([id,label])=>id==='variantModel'?'<th>'+label+'</th>':invHeader({id,label},true)).join('')}</tr></thead>
-  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${inactiveMark(p)}${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tablewrap inv-table short-list" tabindex="0"><table><thead><tr><th class="select-head">${selectAllIcon()}</th>${headers.map(([id,label])=>id==='variantModel'?'<th>'+label+'</th>':invHeader({id,label},true)).join('')}</tr></thead>
+  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${inactiveMark(p)}${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${esc(p.productTag||'—')}</td><td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function compactGrid(rows){
-  return `<div class="short-grid">${rows.map(p=>`<article class="short-card">${inactiveMark(p)}
-    ${shortPick(p)}<button class="short-photo" aria-label="Edit ${esc(p.sku)}" data-act="edit" data-sku="${esc(p.sku)}">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</button>
-    ${shortName(p)}<small>SKU · ${esc(p.sku)}</small>
-    <dl><dt>Stock on hand</dt><dd>${shortStock(p)}</dd><dt>Selling price</dt><dd>${money(p.salePrice)}</dd><dt>Cost price</dt><dd>${money(p.costPrice)}</dd></dl>
-  </article>`).join('')}</div>`;
+  return invCards(rows,invColumns.map(c=>c.id));
 }
 function familyView(rows){
   const groups=new Map();
@@ -750,7 +759,7 @@ function pagedInventory(rows){
     <button class="secondary" data-page-step="-1" aria-label="Previous page" ${inventoryPage===1?'disabled':''}>‹</button>
     <label>Page <input type="number" min="1" max="${pages}" value="${inventoryPage}" data-page-jump> of ${fmt(pages)}</label>
     <button class="secondary" data-page-step="1" aria-label="Next page" ${inventoryPage===pages?'disabled':''}>›</button></div>`;
-  return (invPrefs.mode==='variants'&&pages>1?'<p class="note">Family totals reflect the variants on this page.</p>':'')+invResults(rows.slice(start,end))+nav;
+  return (['products','cards'].includes(invPrefs.mode)?'<div class="grid-pick">'+selectAllIcon(rows)+' Select all</div>':'')+(invPrefs.mode==='variants'&&pages>1?'<p class="note">Family totals reflect the variants on this page.</p>':'')+invResults(rows.slice(start,end))+nav;
 }
 function moveInventoryPage(page){
   inventoryPage=Number.isInteger(page)?page:1;
