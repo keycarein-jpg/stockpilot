@@ -308,5 +308,15 @@ const recalc=(value,mode)=>pc.physicalPlan(pc.physicalRows('main').filter(r=>r.s
 assert.equal(recalc('0','count')[0].delta,-8);
 pc.postPhysical(recalc('2','add'),'add','Delivery');await inactive.saved();
 assert.equal((await openCompany('shared')).snapshot().products.find(p=>p.sku==='C01').stock,10);
+const ledger=pc.movementRows({source:'Physical Stock'});
+assert.equal(ledger.length,2);
+assert.equal(ledger[0].direction,'Stock In');
+assert.equal(pc.movementRows({source:'Physical Stock',direction:'Stock Out',search:'C01'})[0].m.delta,-3);
+assert.equal(pc.movementRows({source:'Physical Stock',sort:'oldest'})[0].m.after,8);
+assert.equal(pc.movementTime('2026-12-24T19:00:00Z'),'2026-12-25 00:30:00');
+const minute=ledger[0].stamp.slice(0,16).replace(' ','T');
+assert.ok(pc.movementRows({from:minute,to:minute}).length);
+assert.equal(pc.movementRows({to:'2000-01-01T00:00'}).length,0);
+assert.match(pc.movements(),/Physical Stock/);
+console.log('Physical movements, directions, search, sorting and IST range passed');
 sqlite.close();
-console.log('Physical inventory count, blank, zero, invalid, stale and incoming stock passed');

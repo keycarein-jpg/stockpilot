@@ -107,7 +107,64 @@ function dashboard(){
     <section class="panel"><div class="panelhead"><h2>Inventory snapshot</h2>${ovLink('inventory','Manage inventory')}</div>${table(data.products.slice(0,8))}</section>
   </div>`;
 }
-function movements(){return '<section class="panel"><div class="panelhead"><h2>Stock history</h2><button class="secondary" data-act="export-moves">↓ Export history</button></div><div class="tablewrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>SKU</th><th>Action</th><th>Lot / Box</th><th>Barcode</th><th>Before</th><th>Quantity change</th><th>New stock</th><th>Note</th></tr></thead><tbody>'+[...data.moves].reverse().map(m=>'<tr><td>'+esc(new Date(m.date).toLocaleString('en-IN'))+'</td><td class="code-num">'+esc(m.batchId||'—')+'</td><td>'+esc(m.sku)+'</td><td>'+esc(m.type)+'</td><td>'+esc(m.lot||'—')+'</td><td>'+esc(m.barcode||'—')+'</td><td>'+(m.after-m.delta)+'</td><td class="'+(m.delta<0?'red':'green')+'">'+(m.delta>0?'+':'')+m.delta+'</td><td>'+m.after+'</td><td>'+esc(m.note)+'</td></tr>').join('')+'</tbody></table>'+(!data.moves.length?'<div class="empty">No stock movements recorded yet. Use ± Stock in inventory.</div>':'')+'</div></section>'}
+function movementTime(value){
+ const t=Date.parse(value);
+ return Number.isFinite(t)?new Date(t+19800000).toISOString().slice(0,19).replace('T',' '):'';
+}
+function movementSource(m){
+ if(m.type==='Physical count'||String(m.batchId||'').startsWith('PHY-'))return 'Physical Stock';
+ if(/return/i.test(m.type))return 'Returns';
+ if(/transfer/i.test(m.type))return 'Transfers';
+ return 'Other';
+}
+function movementRows(f={}){
+ const q=(f.search||'').trim().toLowerCase();
+ const products=new Map(data.products.map(p=>[p.sku,p]));
+ return data.moves.map((m,i)=>{
+   const p=products.get(m.sku);
+   return {m,i,stamp:movementTime(m.date),source:movementSource(m),direction:m.delta>0?'Stock In':m.delta<0?'Stock Out':'No Change',name:p?.name||'',tag:p?.productTag||''};
+ }).filter(({m,stamp,source,direction,name,tag})=>{
+   const time=stamp.replace(' ','T');
+   return (!f.source||source===f.source)&&(!f.direction||direction===f.direction)&&(!f.action||m.type===f.action)
+     &&(!f.from||time>=f.from)&&(!f.to||(time&&time<=f.to+':59'))
+     &&(!q||[m.sku,name,tag,m.barcode,m.batchId,m.reference,m.note,m.lot,m.party].join(' ').toLowerCase().includes(q));
+ }).sort((a,b)=>(f.sort==='oldest'?1:-1)*(a.stamp.localeCompare(b.stamp)||a.i-b.i));
+}
+const movementHeaders=['Date (IST)','Time (IST)','SKU','Product','Source','Direction','Before','Change','After','Action','Lot / Box','Transaction ID','Product Tag','Barcode','Reference','Party','Note'];
+function movementValues({m,stamp,source,direction,name,tag}){
+ return [stamp.slice(0,10),stamp.slice(11),m.sku,name,source,direction,m.after-m.delta,m.delta,m.after,m.type,m.lot,m.batchId,tag,m.barcode,m.reference,m.party,m.note];
+}
+function movementBody(rows){
+ const plus=rows.reduce((n,{m})=>n+Math.max(0,m.delta),0),minus=rows.reduce((n,{m})=>n+Math.max(0,-m.delta),0);
+ return `<div class="mv-summary"><strong>${fmt(rows.length)} entries</strong><span class="green">Stock In +${fmt(plus)}</span><span class="red">Stock Out −${fmt(minus)}</span><span>Net change ${fmt(plus-minus)}</span></div>
+ ${rows.length?`<div class="tablewrap"><table><thead><tr>${movementHeaders.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+movementValues(row).map((v,i)=>i===7?`<td class="${v>0?'green':v<0?'red':''}"><strong>${v>0?'+':''}${fmt(v)}</strong></td>`:'<td>'+esc(v==null||v===''?'—':v)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:'<p class="empty">No stock movements found for this selection.</p>'}`;
+}
+function movements(){
+ const actions=[...new Set(data.moves.map(m=>m.type).filter(Boolean))].sort();
+ return `<section class="panel" id="movementPanel"><div class="panelhead"><h2>Stock history</h2><button class="secondary" data-act="export-moves">↓ Export filtered CSV</button></div>
+ <form id="movementFilters">
+ <div class="mv-tabs">${['','Physical Stock','Returns','Transfers','Other'].map((v,i)=>`<label><input type="radio" name="source" value="${v}" ${i===0?'checked':''}><span>${v||'All movements'}</span></label>`).join('')}</div>
+ <div class="mv-controls">
+ <label>Search<input type="search" name="search" placeholder="SKU, product, tag or code"></label>
+ <label>Direction<select name="direction"><option value="">All directions</option><option>Stock In</option><option>Stock Out</option><option>No Change</option></select></label>
+ <label>Action<select name="action"><option value="">All actions</option>${actions.map(v=>'<option>'+esc(v)+'</option>').join('')}</select></label>
+ <label>From (IST)<input type="datetime-local" name="from"></label><label>To (IST)<input type="datetime-local" name="to"></label>
+ <label>Sort by<select name="sort"><option value="latest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+ <button class="secondary" type="reset">Reset</button></div></form>
+ <div id="movementResults">${movementBody(movementRows())}</div></section>`;
+}
+function filterMovements(exportFile=false){
+ const f=Object.fromEntries(new FormData($('#movementFilters')));
+ if(f.from&&f.to&&f.from>f.to){$('#movementResults').innerHTML='<p class="red">Choose an end time after the start time.</p>';return}
+ const rows=movementRows(f);
+ if(!exportFile){$('#movementResults').innerHTML=movementBody(rows);return}
+ if(!rows.length)return toast('No movements to export.');
+ const safe=v=>typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'"+v:v;
+ download('stockpilot-movements.csv','\uFEFF'+csv(movementHeaders,rows.map(r=>movementValues(r).map(safe))));
+}
+document.addEventListener('input',e=>{if(e.target.form?.id==='movementFilters')filterMovements()});
+document.addEventListener('reset',e=>{if(e.target.id==='movementFilters')setTimeout(()=>{if($('#movementFilters'))filterMovements()},0)});
+document.addEventListener('submit',e=>{if(e.target.id==='movementFilters')e.preventDefault()});
 function reports(){return '<div class="reportgrid">'+(cloud.role==='owner'?weeklyPanel():'')+'<section class="panel"><h2>Export inventory</h2><p>Download an Excel workbook with all products, stock, lot and box barcodes, and stock movements.</p><button class="secondary" data-act="export">Export Excel (.xlsx)</button></section><section class="panel"><h2>Workspace backup</h2><p>Save all product records and movement history as JSON. Restore only from a trusted StockPilot backup.</p><button class="secondary" data-act="backup">Download backup</button> <button class="secondary" data-act="restore">Restore</button></section><section class="panel"><h2>Amazon OOS methodology</h2><p>For offers with at least 5 orders in 15 days and Buy Box &gt;30%, enter total historical views and views while out of stock for the same evaluation period. This is an estimate from imported data, not the official Amazon metric.</p></section></div>'}
 const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['productTag','Product Tag','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','Available quantity','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
 let submit;
@@ -165,7 +222,7 @@ if(review){
 }
 storeWorkspace(staged);data=staged;bulk.rows=[];if(variantBatch){invPrefs.mode='variants';saveInventoryPrefs()}go('inventory');toast(count+(variantBatch?' variations imported.':' records imported.'))}
 $('#nav').onclick=e=>{let x=e.target.closest('[data-view]');if(x)go(x.dataset.view)};$('#close').onclick=$('#cancel').onclick=()=>$('#dlg').close();$('#addBtn').onclick=()=>productModal();$('#form').onsubmit=e=>{e.preventDefault();try{if($('#save').disabled)return;const again=e.submitter?.id==='saveNext';const fd=new FormData(e.target);submit(fd);$('#dlg').close();if(again){productModal();for(const k of ['brand','category','channel'])e.target.elements[k].value=fd.get(k)}}catch(err){toast(err.message)}};
-document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let p=data.products.find(x=>x.sku===b.dataset.sku);switch(b.dataset.act){case 'view':go(b.dataset.val);break;case 'adjust':if(p)adjust(p);break;case 'edit':if(p)productModal(p);break;case 'delete':if(p&&data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))){toast('Product is used in an order and cannot be removed.');break;}if(p&&p.lots.some(l=>l.qty>0)){toast('Move or issue all box stock before deleting this product.');break;}if(p&&confirm('Delete '+p.sku+'?')){data.products=data.products.filter(x=>x!==p);save();$('#dlg').close();render();toast('Product removed.')}break;case 'clear-demo':if(confirm('Remove sample products only? Your own products will remain.')){let demoSkus=new Set(data.products.filter(p=>p.asin.startsWith('DEMO-')&&!data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))).map(p=>p.sku));data.products=data.products.filter(p=>!demoSkus.has(p.sku));data.moves=data.moves.filter(m=>!demoSkus.has(m.sku));data.demo=false;save();render();toast('Sample products removed.')}break;case 'template':download('stockpilot-template.csv',csv(fields.map(f=>f[0]),[]));break;case 'export':exportInventory();break;case 'export-moves':download('stockpilot-movements.csv',csv(['date','batchId','reference','party','sku','type','lot','barcode','delta','after','note'],data.moves.map(m=>[m.date,m.batchId,m.reference,m.party,m.sku,m.type,m.lot,m.barcode,m.delta,m.after,m.note])));break;case 'backup':download('stockpilot-backup.json',JSON.stringify({...data,stockpilotAccount:selectedAccount},null,2),'application/json');break;case 'restore':$('#backupFile').click();break}});
+document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let p=data.products.find(x=>x.sku===b.dataset.sku);switch(b.dataset.act){case 'view':go(b.dataset.val);break;case 'adjust':if(p)adjust(p);break;case 'edit':if(p)productModal(p);break;case 'delete':if(p&&data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))){toast('Product is used in an order and cannot be removed.');break;}if(p&&p.lots.some(l=>l.qty>0)){toast('Move or issue all box stock before deleting this product.');break;}if(p&&confirm('Delete '+p.sku+'?')){data.products=data.products.filter(x=>x!==p);save();$('#dlg').close();render();toast('Product removed.')}break;case 'clear-demo':if(confirm('Remove sample products only? Your own products will remain.')){let demoSkus=new Set(data.products.filter(p=>p.asin.startsWith('DEMO-')&&!data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))).map(p=>p.sku));data.products=data.products.filter(p=>!demoSkus.has(p.sku));data.moves=data.moves.filter(m=>!demoSkus.has(m.sku));data.demo=false;save();render();toast('Sample products removed.')}break;case 'template':download('stockpilot-template.csv',csv(fields.map(f=>f[0]),[]));break;case 'export':exportInventory();break;case 'export-moves':filterMovements(true);break;case 'backup':download('stockpilot-backup.json',JSON.stringify({...data,stockpilotAccount:selectedAccount},null,2),'application/json');break;case 'restore':$('#backupFile').click();break}});
 $('#content').addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;let pos=e.target.selectionStart;render();$('#search').focus();$('#search').setSelectionRange(pos,pos)}});
 $('#content').addEventListener('change',e=>{
  const input=e.target;
