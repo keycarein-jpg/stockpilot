@@ -370,3 +370,8 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 #skuAlertEditor tr[hidden]{display:none}
 #skuAlertEditor .actions{align-items:end;flex-wrap:wrap}
 #alertFeedback{color:var(--action-ink);font-weight:600}
+#phyBatch{border-radius:10px;padding:14px;background:var(--action-soft);margin-top:12px}
+#phyBatch .actions{align-items:end;flex-wrap:wrap}
+#phyBatch input{max-width:100%}
+#phyBatch summary{cursor:pointer;font-weight:600}
+#phyStatus:not(:empty){margin-top:10px;font-weight:600;overflow-wrap:anywhere}

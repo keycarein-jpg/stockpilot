@@ -346,26 +346,64 @@ function postPhysical(plan,mode,note){
    }
  });
 }
+function physicalTemplate(rows){
+ return [['SKU','Product','Location','System Qty','Physical Qty','Company ID','Warehouse ID','Location ID'],
+ ...rows.map(r=>[r.sku,r.name,r.place,r.before,'',selectedAccount,r.warehouse,r.token])];
+}
+function readPhysicalCounts(text,rows){
+ const [header,...lines]=parseCSV(text),keys=(header||[]).map(norm);
+ const col=(...labels)=>keys.findIndex(k=>labels.includes(k));
+ const skuCol=col('sku'),qtyCol=col('physicalqty','physicalstock','physicalcount','count','actualcount','actualqty');
+ if(skuCol<0||qtyCol<0)throw Error('Include SKU and Physical Qty headers.');
+ const matches=new Map(),out=rows.map(()=>'');
+ rows.forEach((r,i)=>{if(!matches.has(r.sku))matches.set(r.sku,[]);matches.get(r.sku).push(i)});
+ for(const [index,line] of lines.entries()){
+   const get=i=>String(line[i]??'').trim(),qty=get(qtyCol);
+   if(!qty)continue;
+   const sku=get(skuCol),token=get(col('locationid')),place=get(col('location')),before=get(col('systemqty'));
+   const fail=message=>{throw Error('Row '+(index+2)+' · '+sku+': '+message)};
+   const ids=(matches.get(sku)||[]).filter(i=>(!token||rows[i].token===token)&&(!place||rows[i].place===place));
+   if(ids.length!==1)fail('Unknown SKU or ambiguous location. Use the warehouse template.');
+   const i=ids[0],r=rows[i];
+   if((col('companyid')>=0&&get(col('companyid'))!==selectedAccount)||(col('warehouseid')>=0&&get(col('warehouseid'))!==r.warehouse))fail('Wrong company or warehouse.');
+   if(before!==''&&Number(before)!==r.before)fail('Stock changed. Download a fresh template.');
+   if(out[i]!=='')fail('Duplicate SKU and location.');
+   if(!/^\d+$/.test(qty)||!Number.isSafeInteger(Number(qty)))fail('Enter a whole number of units, 0 or more.');
+   out[i]=qty;
+ }
+ physicalPlan(rows,out,'count');
+ return out;
+}
 function openPhysical(){
  if(!data.products.length)return toast('Add a product first.');
  let rows=[],lastWarehouse=MAIN,lastMode='count';
+ const entryMode=()=>lastMode==='bulk'?'count':lastMode;
  modal('Physical Stock · '+companyName(),`
  <div id="physicalSheet">
  <div class="fields"><label class="field">Warehouse<select id="phyWarehouse">${warehouseOptions()}</select></label>
- <label class="field">Entry type<select id="phyMode"><option value="count">Actual count</option><option value="add">Add received units</option></select></label></div>
+ <label class="field">Entry type<select id="phyMode"><option value="count">Actual count</option><option value="bulk">Bulk Physical Update</option><option value="add">Add received units</option></select></label></div>
+ <div id="phyBatch" hidden>
+ <div class="actions"><button class="secondary" id="phyTemplate" type="button">Download Excel template</button>
+ <label class="field">Upload Excel or CSV<input type="file" id="phyFile" accept=".xlsx,.csv,.tsv,.txt"></label></div>
+ <p class="note">Fill Physical Qty for the selected warehouse. Keep location IDs unchanged. Imported counts replace the quantities on Save.</p>
+ <details><summary>Paste rows from Excel</summary><textarea class="bulk-paste" id="phyPaste" rows="3" placeholder="SKU&#9;Physical Qty&#10;SKU-01&#9;25"></textarea><button class="secondary" type="button" id="phyApply">Preview counts</button></details>
+ <div id="phyStatus" role="status"></div></div>
  <p class="note" id="phyHelp"></p>
  <label class="field">Find products<input id="phySearch" type="search" placeholder="SKU, product, tag or barcode"></label>
  <div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Location</th><th>System</th><th id="phyLabel">Count</th><th>Change</th><th>After</th></tr></thead><tbody></tbody></table></div>
  <p id="phyTotal" role="status"></p>
  <label class="field">Note (optional)<input id="phyNote" placeholder="Stock check or delivery reference"></label></div>`,()=>{
-   const plan=physicalPlan(rows,values(),lastMode);
+   if(lastMode==='bulk'&&$('#phyPaste').value.trim())throw Error('Preview the pasted rows first.');
+   const plan=physicalPlan(rows,values(),entryMode());
    const up=plan.reduce((s,r)=>s+Math.max(0,r.delta),0),down=plan.reduce((s,r)=>s+Math.max(0,-r.delta),0);
    if(!confirm(whName(lastWarehouse)+' · '+plan.length+' entries, including any hidden by search. Add '+up+' units and subtract '+down+' units?'))throw Error('No stock changed.');
-   postPhysical(plan,lastMode,$('#phyNote').value.trim());render();toast('Physical stock saved in Stock history.');
+   postPhysical(plan,entryMode(),$('#phyNote').value.trim());render();toast('Physical stock saved in Stock history.');
  },'Save stock');
  const body=$('#physicalSheet tbody'),search=$('#phySearch'),wh=$('#phyWarehouse'),mode=$('#phyMode');
  const values=()=>Array.from(body.querySelectorAll('input'),el=>el.value);
  function draw(){
+   $('#phyBatch').hidden=lastMode!=='bulk';
+   $('#phyPaste').value='';$('#phyStatus').textContent='';
    rows=physicalRows(lastWarehouse);search.value='';
    $('#phyLabel').textContent=lastMode==='add'?'Add':'Count';
    $('#phyHelp').textContent=(lastMode==='add'?'Enter only newly received units.':'Enter actual units at each location. Zero clears that location.')+' Count loose stock separately from boxes. Blank rows stay unchanged.';
@@ -379,18 +417,42 @@ function openPhysical(){
  wh.onchange=mode.onchange=changeScope;
  search.oninput=()=>{const q=search.value.toLowerCase().trim();rows.forEach((r,i)=>{body.rows[i].hidden=![r.sku,r.name,r.tag,r.code,r.place].join(' ').toLowerCase().includes(q)})};
  search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();body.querySelector('tr:not([hidden]) input')?.focus()}};
- body.oninput=e=>{
-   const tr=e.target.closest('tr'),r=rows[tr.sectionRowIndex],raw=e.target.value.trim();
+ function previewRow(tr){
+   const r=rows[tr.sectionRowIndex],raw=tr.querySelector("input").value.trim();
    try{
-     const result=raw?physicalPlan([r],[raw],lastMode)[0]:null;
+     const result=raw?physicalPlan([r],[raw],entryMode())[0]:null;
      tr.cells[4].textContent=result?(result.delta>0?'+':'')+result.delta:'—';
      tr.cells[5].textContent=result?fmt(result.after):'—';
    }catch{tr.cells[4].textContent='Invalid';tr.cells[5].textContent='—'}
+ }
+ function totals(){
    const v=values();try{
-     const plan=physicalPlan(rows,v,lastMode);
+     const plan=physicalPlan(rows,v,entryMode());
      $('#phyTotal').textContent=plan.length+' entries · Net change: '+fmt(plan.reduce((n,r)=>n+r.delta,0))+' units (including filtered rows)';
    }catch(err){$('#phyTotal').textContent=err.message}
  };
+ body.oninput=e=>{previewRow(e.target.closest('tr'));totals()};
+ const file=$('#phyFile'),message=$('#phyStatus'),apply=$('#phyApply'),save=$('#save');
+ function loadCounts(text){
+   const imported=readPhysicalCounts(text,rows);
+   if(values().some(Boolean)&&!confirm('Replace the current unsaved entries with this sheet?'))return;
+   search.value='';search.oninput();
+   imported.forEach((value,i)=>{const tr=body.rows[i];tr.querySelector('input').value=value;previewRow(tr)});
+   totals();
+   message.textContent=imported.filter(Boolean).length+' counts ready. Check Change and After, then Save stock.';
+   $('#phyPaste').value='';
+ }
+ apply.onclick=()=>{try{loadCounts($('#phyPaste').value)}catch(e){message.textContent=e.message}};
+ $('#phyTemplate').onclick=()=>downloadWorkbook(accountFile('physical-stock.xlsx'),{'Physical stock':physicalTemplate(rows)});
+ file.onchange=async()=>{
+   const f=file.files[0];if(!f)return;
+   const controls=[file,apply,wh,mode,save];
+   controls.forEach(el=>el.disabled=true);message.textContent='Reading file…';
+   try{const raw=await uploadRows(f);if(file.isConnected&&$('#dlg').open)loadCounts(raw)}
+   catch(e){message.textContent=e.message}
+   finally{file.value='';if(file.isConnected)controls.forEach(el=>el.disabled=false)}
+ };
+ $('#dlg').addEventListener('close',()=>{save.disabled=false},{once:true});
  draw();
 }
 document.addEventListener('click',e=>{if(e.target.closest('#physicalCount'))openPhysical()});
