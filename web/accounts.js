@@ -139,3 +139,20 @@ async function changeAccount(id,name) {
     dialog.querySelectorAll('button,input').forEach(el=>el.disabled=false);
   }
 }
+
+function linkedPhoto(value){
+ if(typeof value!=='string'||!/^https:\/\//i.test(value)||value.length>4096||/[\x00-\x1f\\]/.test(value))return false;
+ try{
+   const u=new URL(value),host=u.hostname.replace(/\.$/,'');
+   return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&host.includes('.')&&!host.includes(':')&&!/(^|\.)(localhost|local|internal)$/.test(host)&&!/^\d+\.\d+\.\d+\.\d+$/.test(host);
+ }catch{return false}
+}
+function mainPhotoURL(value,sku){
+ const raw=String(value||'').trim();
+ if(!raw)return '';
+ if(!linkedPhoto(raw))throw Error('Use a public HTTPS image address for '+sku+'.');
+ return raw;
+}
+function photoTemplate(products){
+ return [['SKU','Main Image URL'],...products.map(p=>[p.sku,linkedPhoto(p.image)?p.image:''])];
+}

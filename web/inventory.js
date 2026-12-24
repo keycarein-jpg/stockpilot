@@ -144,7 +144,7 @@ function invCards(rows,keys){
   const cols=invColumns.filter(c=>keys.includes(c.id)&&!["name","actions","stock","color"].includes(c.id));
   return `<div class="inv-cards">${rows.map(p=>`<article class="inv-card">${pickBox(p)}
     <details><summary data-open-item="${esc(p.sku)}" title="View product details">
-      <span class="short-photo">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</span>
+      <span class="short-photo">${hasProductPhoto(p)?'<img referrerpolicy="no-referrer" loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</span>
       <strong>${esc(p.name)}</strong><small>SKU · ${esc(p.sku)}</small>
       <span class="grid-meta"><span>Color · ${esc(p.color||'—')}</span><b>Qty ${fmt(p.stock)}</b></span>
     </summary>${inactiveMark(p)}
@@ -159,7 +159,7 @@ function invCards(rows,keys){
 function invProducts(rows){
   return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
     <div class="inv-picture" data-open-item="${esc(p.sku)}">
-      ${hasProductPhoto(p)?`<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
+      ${hasProductPhoto(p)?`<img referrerpolicy="no-referrer" src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
     </div>
     <button type="button" class="item-strip" data-open-item="${esc(p.sku)}" data-sku="${esc(p.sku)}" title="${esc([p.name,p.sku,'Qty '+fmt(p.stock),p.color||'—'].join(' · '))}">
@@ -169,6 +169,9 @@ function invProducts(rows){
 }
 document.addEventListener('error',event=>{
   if(event.target.matches?.('.inv-picture img'))event.target.remove();
+  else if(event.target.matches?.('img[referrerpolicy="no-referrer"]')){
+    const fallback=document.createElement('small');fallback.textContent='Image unavailable';event.target.replaceWith(fallback);
+  }
 },true);
 
 function invOptions(options,value){
@@ -470,8 +473,8 @@ function updatePickBar(rows=inventoryRows()){
   for(const b of document.querySelectorAll('#inv-results [data-pick-action="all"]'))b.setAttribute('aria-pressed',String(!!rows.length&&rows.every(p=>picked.has(p.sku))));
 }
 function selectedSheet(products){
-  return [[...fields.map(f=>f[1]),'Groups','Boxed stock','Loose stock','Status'],
-    ...products.map(p=>[...fields.map(f=>p[f[0]]),groupsOf(p).join(', '),lotTotal(p),unassigned(p),status(p)])];
+  return [[...fields.map(f=>f[1]),'Main Image URL','Groups','Boxed stock','Loose stock','Status'],
+    ...products.map(p=>[...fields.map(f=>p[f[0]]),linkedPhoto(p.image)?p.image:'',groupsOf(p).join(', '),lotTotal(p),unassigned(p),status(p)])];
 }
 function assignGroup(skus,name,remove=false){
   name=name.trim();
@@ -799,7 +802,7 @@ function itemOverview(p){
  const pictures=[['Front',p.image],['Rear',p.rearImage],...(Array.isArray(p.otherImages)?p.otherImages:[]).map((src,i)=>['Other '+(i+1),src])];
  const upload=(slot,title,multi=false)=>`<label class="sp-upload">${title}<input type="file" data-slot="${slot}" accept="image/jpeg,image/png,image/webp" ${multi?'multiple':''}></label>`;
  return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
- <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${validPhotoLink(url)?`<img src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
+ <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${(validPhotoLink(url)||(i===0&&linkedPhoto(url)))?`<img referrerpolicy="no-referrer" src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
  ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small></div>
  <div class="sp-balance"><h3>Stock on hand <b>${fmt(p.stock)}</b></h3>${data.warehouses.map(w=>`<div>${esc(w.name)} <b>${fmt(warehouseStock(p,w.id))}</b></div>`).join('')}<hr><div>Boxed <b>${fmt(lotTotal(p))}</b></div><div>Loose <b>${fmt(unassigned(p))}</b></div></div></section></div>`;
 }
