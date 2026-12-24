@@ -121,7 +121,7 @@ function inventoryRows(){
 function invProduct(p){
   const details=[p.sku];if(p.active===false)details.push('Inactive');
   if(view==='dashboard')details.push(p.brand,...(p.barcode?[p.barcode]:[]));
-  return `<div class="tableProduct">${productPhoto(p)}<div><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>${details.map(esc).join(' · ')}</small></div></div>`;
+  return `<div class="tableProduct" ${view==='inventory'||view==='alerts'?`role="button" tabindex="0" data-open-item="${esc(p.sku)}"`:''}>${productPhoto(p)}<div><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>${details.map(esc).join(' · ')}</small></div></div>`;
 }
 function invCell(p,c){
   if(c.cell)return c.cell(p);
@@ -138,12 +138,12 @@ function invHeader(c,sortable){
 // The overview snapshot always uses its original full set of columns.
 function table(ps,keys=invDefaultColumns.filter(id=>id!=='color'&&id!=='productTag'),sortable=false){
   const cols=invColumns.filter(c=>keys.includes(c.id));
-  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${sortable?'<th class="select-head">'+selectAllIcon()+'</th>':''}${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr>${sortable?`<td>${shortPick(p)}</td>`:''}${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
+  return `<div class="tablewrap${sortable?' inv-table':''}" tabindex="0" role="region" aria-label="Inventory table"><table><thead><tr>${sortable?'<th class="select-head">'+selectAllIcon()+'</th>':''}${cols.map(c=>invHeader(c,sortable)).join('')}</tr></thead><tbody>${ps.map(p=>`<tr ${sortable?`data-detail-row="${esc(p.sku)}"`:''}>${sortable?`<td>${shortPick(p)}</td>`:''}${cols.map(c=>`<td data-field="${c.id}">${invCell(p,c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${!ps.length?'<div class="empty">No products to show.</div>':''}</div>`;
 }
 function invCards(rows,keys){
   const cols=invColumns.filter(c=>keys.includes(c.id)&&!["name","actions","stock","color"].includes(c.id));
   return `<div class="inv-cards">${rows.map(p=>`<article class="inv-card">${pickBox(p)}
-    <details><summary title="Show or hide product details">
+    <details><summary data-open-item="${esc(p.sku)}" title="View product details">
       <span class="short-photo">${hasProductPhoto(p)?'<img loading="lazy" alt="" src="'+esc(p.image)+'">':layoutIcon('products')}</span>
       <strong>${esc(p.name)}</strong><small>SKU · ${esc(p.sku)}</small>
       <span class="grid-meta"><span>Color · ${esc(p.color||'—')}</span><b>Qty ${fmt(p.stock)}</b></span>
@@ -158,11 +158,11 @@ function invCards(rows,keys){
 // Product-only cards keep a single caption independent of column preferences.
 function invProducts(rows){
   return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
-    <div class="inv-picture">
+    <div class="inv-picture" data-open-item="${esc(p.sku)}">
       ${hasProductPhoto(p)?`<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
     </div>
-    <button type="button" class="item-strip" data-act="edit" data-sku="${esc(p.sku)}" title="${esc([p.name,p.sku,'Qty '+fmt(p.stock),p.color||'—'].join(' · '))}">
+    <button type="button" class="item-strip" data-open-item="${esc(p.sku)}" data-sku="${esc(p.sku)}" title="${esc([p.name,p.sku,'Qty '+fmt(p.stock),p.color||'—'].join(' · '))}">
       <strong>${esc(p.name)}</strong><span>${esc(p.sku)}</span><b>Qty ${fmt(p.stock)}</b><span>${esc(p.color||'—')}</span>
     </button>
   </article>`).join('')}</div>`;
@@ -714,7 +714,7 @@ function shortPick(p){
   return `<label class="pick-box"><input type="checkbox" data-pick-sku="${esc(p.sku)}" aria-label="Select ${esc(p.sku)}" ${picked.has(p.sku)?'checked':''}></label>`;
 }
 function shortName(p){
-  return `<button class="short-name" title="${esc(p.name)}" data-act="edit" data-sku="${esc(p.sku)}">${esc(p.name)}</button>`;
+  return `<button class="short-name" title="${esc(p.name)}" data-open-item="${esc(p.sku)}" data-sku="${esc(p.sku)}">${esc(p.name)}</button>`;
 }
 function shortStock(p){
   return `<button class="short-stock ${status(p)==='out'?'red':status(p)==='low'?'orange':'green'}" title="Adjust stock" aria-label="Adjust ${esc(p.sku)} stock, ${fmt(p.stock)} units" data-act="adjust" data-sku="${esc(p.sku)}">${fmt(p.stock)}</button>`;
@@ -723,7 +723,7 @@ function compactList(rows,variants=false){
   const headers=[['name','Name'],['sku','SKU'],['productTag','Product Tag'],['stock','Stock on hand'],['reorder','Reorder level']];
   if(variants)headers.splice(2,0,['color','Color'],['variantModel','Size / model']);
   return `<div class="tablewrap inv-table short-list" tabindex="0"><table><thead><tr><th class="select-head">${selectAllIcon()}</th>${headers.map(([id,label])=>id==='variantModel'?'<th>'+label+'</th>':invHeader({id,label},true)).join('')}</tr></thead>
-  <tbody>${rows.map(p=>`<tr><td>${shortPick(p)}</td><td><div class="short-item">${inactiveMark(p)}${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${esc(p.productTag||'—')}</td><td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
+  <tbody>${rows.map(p=>`<tr data-detail-row="${esc(p.sku)}"><td>${shortPick(p)}</td><td><div class="short-item">${inactiveMark(p)}${productPhoto(p)}${shortName(p)}</div></td><td>${esc(p.sku)}</td>${variants?'<td>'+esc(p.color||'—')+'</td><td>'+esc(p.variantModel||'—')+'</td>':''}<td>${esc(p.productTag||'—')}</td><td>${shortStock(p)}</td><td>${fmt(reorder(p))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function compactGrid(rows){
   return invCards(rows,invColumns.map(c=>c.id));
@@ -791,3 +791,101 @@ function setItemActivity(skus,active){
     for(const p of d.products)if(skus.has(p.sku))p.active=active;
   });
 }
+
+function itemOverview(p){
+ const fields=[['Item name',p.name],['Model',p.variantModel],['SKU',p.sku],['Product Tag',p.productTag],['Category',p.category],['Color',p.color],['Brand',p.brand],['ASIN',p.asin],['Barcode',p.barcode],['Channel',p.channel],['Selling price',money(p.salePrice)],['Cost price',money(p.costPrice)]];
+ const pictures=[['Front',p.image],['Rear',p.rearImage],...(Array.isArray(p.otherImages)?p.otherImages:[]).map((src,i)=>['Other '+(i+1),src])];
+ const upload=(slot,title,multi=false)=>`<label class="sp-upload">${title}<input type="file" data-slot="${slot}" accept="image/jpeg,image/png,image/webp" ${multi?'multiple':''}></label>`;
+ return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
+ <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${validPhotoLink(url)?`<img src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
+ ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small></div>
+ <div class="sp-balance"><h3>Stock on hand <b>${fmt(p.stock)}</b></h3>${data.warehouses.map(w=>`<div>${esc(w.name)} <b>${fmt(warehouseStock(p,w.id))}</b></div>`).join('')}<hr><div>Boxed <b>${fmt(lotTotal(p))}</b></div><div>Loose <b>${fmt(unassigned(p))}</b></div></div></section></div>`;
+}
+function itemActivityTable(p,tab){
+ const orders=tab==='Transactions';
+ const columns=orders?['Date','Order','Type','Contact','Qty','Status']:['Date (IST)','Action','Change','Stock after','Location','Note'];
+ const rows=orders?data.orders.flatMap(o=>o.lines.filter(l=>l.sku===p.sku).map(l=>[o.date,o.id,o.type,o.contactName,l.qty,orderStatus(o)])).reverse():
+ data.moves.filter(m=>m.sku===p.sku).reverse().map(m=>[new Date(m.date).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),m.type,(m.delta>0?'+':'')+m.delta,m.after,m.lot,m.note]);
+ return rows.length?`<div class="tablewrap"><table><thead><tr>${columns.map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:`<p class="empty">${orders?'No purchase or sales orders':'No stock movements'} for this SKU.</p>`;
+}
+function openStockItem(sku){
+ if(cloud.role==='viewer'||!data.products.some(p=>p.sku===sku))return;
+ const dialog=document.createElement('dialog');
+ dialog.id='itemDetail';dialog.setAttribute('aria-label','Product details');
+ dialog.innerHTML=`<div class="sp-layout"><section class="sp-side"><button class="sp-back secondary" data-item-action="close">Close product list</button><div class="sp-find"><select aria-label="Item status"><option value="all">All items</option><option value="active">Active items</option><option value="inactive">Inactive items</option></select><button class="primary" data-item-action="add" aria-label="Add product">＋</button><input type="search" placeholder="Search name, SKU or tag" aria-label="Search items"></div><div class="sp-list"></div></section>
+ <section class="sp-main"><div class="sp-head"><button class="secondary sp-back" data-item-action="back">‹ Items</button><div><h2></h2><small></small></div><div class="sp-buttons"><button class="secondary" data-item-action="edit">Edit</button><button class="primary" data-item-action="adjust">Adjust Stock</button><button class="secondary" data-item-action="close" aria-label="Close product details">✕</button></div></div>
+ <div class="sp-tabs">${['Overview','Transactions','History'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</div><div class="sp-body"></div></section></div>`;
+ document.body.append(dialog);
+ const el=s=>dialog.querySelector(s),list=el('.sp-list'),search=el('input'),state=el('select'),body=el('.sp-body');
+ let tab='Overview',busy=false;
+ const product=()=>data.products.find(p=>p.sku===sku);
+ state.value=product().active===false?'inactive':'active';
+ function populate(){
+   const q=search.value.trim().toLowerCase();
+   const rows=data.products.filter(p=>(state.value==='all'||(p.active===false?'inactive':'active')===state.value)&&[p.name,p.sku,p.productTag,p.barcode].join(' ').toLowerCase().includes(q));
+   list.innerHTML=rows.map(p=>`<button data-show-sku="${esc(p.sku)}" aria-current="${p.sku===sku}"><span>${esc(p.name)}<small>SKU: ${esc(p.sku)}</small></span><b>${money(p.salePrice)}</b></button>`).join('')||'<p class="empty">No matching items</p>';
+ }
+ function paint(){
+   const p=product();if(!p)return dialog.close();
+   el('.sp-head h2').textContent=p.name;
+   el('.sp-head small').textContent=p.sku+' · '+(p.active===false?'Inactive':'Active');
+   dialog.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
+   body.innerHTML=tab==='Overview'?itemOverview(p):itemActivityTable(p,tab);body.scrollTop=0;
+ }
+ function refresh(){
+   if(!dialog.open)return;
+   if(product())state.value=product().active===false?'inactive':'active';
+   populate();paint();el('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+ }
+ function changePhotos(fn){
+   businessTransaction(d=>{const p=d.products.find(x=>x.sku===sku);fn(p);if([p.image,p.rearImage,...(p.otherImages||[])].filter(Boolean).length>15)throw Error('Maximum 15 images per item.')});
+   render();refresh();
+ }
+ async function upload(files,slot){
+   if(!files.length||busy)return;
+   const p=product(),count=[p.image,p.rearImage,...(p.otherImages||[])].filter(Boolean).length;
+   if(count+files.length>15)return alert('Maximum 15 images per item.');
+   busy=true;dialog.setAttribute('aria-busy','true');el('.sp-head small').textContent='Uploading images…';
+   try{
+     const urls=[];
+     for(const file of files){
+       if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880)throw Error('Choose JPG, PNG or WebP up to 5 MB.');
+       const res=await fetch('/api/images'+accountQuery,{method:'POST',headers:cloudHeaders({'Content-Type':file.type}),body:file});
+       const result=await res.json();if(!res.ok||!validPhotoLink(result.url))throw Error(result.error||'Upload failed');
+       urls.push(result.url);
+     }
+     changePhotos(item=>{if(slot==='extra')item.otherImages=[...(item.otherImages||[]),...urls];else item[slot==='0'?'image':'rearImage']=urls[0]});
+   }catch(e){alert(e.message)}finally{busy=false;dialog.removeAttribute('aria-busy');paint()}
+ }
+ dialog.onchange=e=>{if(e.target.dataset.slot)upload([...e.target.files],e.target.dataset.slot)};
+ dialog.ondragover=e=>e.preventDefault();
+ dialog.ondrop=e=>{e.preventDefault();if(e.target.closest('.sp-media'))upload([...e.dataTransfer.files],'extra')};
+ dialog.oncancel=e=>{if(busy)e.preventDefault()};
+ dialog.onclose=()=>dialog.remove();
+ search.oninput=state.onchange=populate;
+ dialog.onclick=e=>{
+   const b=e.target.closest('button');if(!b||busy)return;
+   const {showSku,tab:next,itemAction,removePhoto}=b.dataset;
+   if(showSku!==undefined){sku=showSku;dialog.classList.remove('show-items');list.querySelector('[aria-current=true]')?.setAttribute('aria-current','false');b.setAttribute('aria-current','true');paint();return}
+   if(next){tab=next;paint();return}
+   if(removePhoto!==undefined&&confirm('Remove this image from the product?')){
+     const i=Number(removePhoto);changePhotos(p=>{if(i<2)p[i?'rearImage':'image']='';else p.otherImages.splice(i-2,1)});return;
+   }
+   if(itemAction==='back'){dialog.classList.add('show-items');search.focus();return}
+   if(itemAction==='close')return dialog.close();
+   if(['edit','adjust','add'].includes(itemAction)){
+     if(itemAction==='adjust')adjust(product());else productModal(itemAction==='edit'?product():undefined);
+     $('#dlg').addEventListener('close',refresh,{once:true});
+   }
+ };
+ dialog.showModal();refresh();el('.sp-buttons [data-item-action=close]').focus();
+}
+document.addEventListener('click',e=>{
+ const target=e.target.closest('[data-open-item]');
+ if(target){e.preventDefault();openStockItem(target.dataset.openItem);return}
+ const row=e.target.closest('[data-detail-row]');
+ if(row&&!e.target.closest('button,input,label,select,a,summary')&&!e.target.closest('td')?.querySelector('.pick-box'))openStockItem(row.dataset.detailRow);
+});
+document.addEventListener('keydown',e=>{
+ if(['Enter',' '].includes(e.key)&&e.target.matches?.('.tableProduct[data-open-item]')){e.preventDefault();openStockItem(e.target.dataset.openItem)}
+});
