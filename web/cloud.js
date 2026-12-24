@@ -9,6 +9,7 @@ function cloudStatus(message){
 }
 function cloudHeaders(extra={}){return {'X-StockPilot':'1',...extra}}
 function storeWorkspace(next){
+  if(cloud.role==='viewer')throw Error('Read-only access');
   if(!cloud.ready)throw Error('Please wait while your account loads.');
   const encoded=JSON.stringify(next);
   try{
@@ -42,6 +43,7 @@ async function writePending(){
           body:JSON.stringify({account:selectedAccount,revision:cloud.revision,data:snapshot})
         });
         const j=await r.json();
+        if(r.status===403){location.reload();return}
         if(r.status===409){
           cloud.blocked=true;
           cloud.pending??=snapshot;
@@ -79,11 +81,18 @@ async function initializeCloud(){
   let response;
   try{
     response=await fetch('/api/workspace'+accountQuery,{cache:'no-store'});
+    if(response.status===403&&lock){
+      const info=await response.json();
+      if(info.first){location.replace(accountURL(info.first));return}
+      if(info.join){joinTeam(lock);return}
+    }
     if(!response.ok)throw Error('Cloud inaccessible');
     const result=await response.json();
+    cloud.role=result.role||'owner';
+    document.documentElement.dataset.role=cloud.role;
     activateAccount(result);
     cloud.revision=result.revision;
-    const cached=cachedWorkspace();
+    const cached=cloud.role==='owner'?cachedWorkspace():null;
     if(result.data){
       const loaded=loadRecords(result.data);
       try{
@@ -95,7 +104,7 @@ async function initializeCloud(){
       data=loaded;
     }else if(cached){
       data=loadRecords(cached);
-    }else if(!isMainAccount){
+    }else if(!isMainAccount||cloud.role!=='owner'){
       data=loadRecords({demo:false,products:[],moves:[],appearance:accountAppearance()});
     }
     Object.assign(invPrefs,readInventoryPrefs());
@@ -109,16 +118,7 @@ async function initializeCloud(){
     }
   }catch(err){
     cloud.enabled=false;
-    if(isMainAccount && (!response||response.status>=500)){
-      // Preserve the original workspace's offline behavior. Never show its data
-      // as a fallback for a missing or unauthenticated brand account.
-      const cached=cachedWorkspace();
-      if(cached)data=loadRecords(cached);
-      cloud.ready=true;
-      cloudStatus('Offline • browser only');
-      render();
-      toast('Cloud unavailable. You are viewing the local main account.');
-    }else{
+    {
       console.error('Could not load account',err);
       if(lock)lock.innerHTML='<div class="account-load-error"><p>'+
         (response?.status===404?'This account is unavailable.':'Unable to load your account. Please reconnect and retry.')+

@@ -12,7 +12,7 @@ const DB={prepare(sql){
   return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})})};
 }};
 const base='https://local.test';
-const api=(url,options={})=>worker.fetch(new Request(base+url,{...options,headers:{...options.headers,'oai-authenticated-user-id':'local-test'}}),{DB});
+const api=(url,options={})=>worker.fetch(new Request(base+url,{...options,headers:{...options.headers,'oai-authenticated-user-id':'local-test'}}),{DB,STOCK_OWNER:'local-test'});
 const put=(url,v)=>api(url,{method:'PUT',headers:{'X-StockPilot':'1'},body:JSON.stringify(v)});
 const d={products:[{name:'Key',productTag:'New',sku:'K',stock:2,warehouseStock:{main:2},lots:[]}],moves:[{sku:'K',date:new Date().toISOString(),type:'Receipt',delta:2}],warehouses:[{id:'main'}],contacts:[],orders:[],transfers:[]};
 const cfg={enabled:true,weekday:1,recipient:'test@example.com'};

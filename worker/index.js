@@ -73,24 +73,71 @@ async function saveWorkspace(request,db,user,account) {
   if(!result.meta.changes) return json({error:'Another browser updated stock. Download your local backup before reloading cloud data.',conflict:true},409);
   return json({revision:revision+1,updatedAt:now});
 }
+async function inviteHash(code){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code));
+ return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+}
+async function teamApi(request,db,actor,owner){
+ const method=request.method;
+ if(method==='GET'){
+   if(actor!==owner)return json({error:'Owner access required'},403);
+   const list=await db.prepare('SELECT id,name,email,role,companies,expires,identity IS NOT NULL AS active FROM stockpilot_members ORDER BY name').bind().all();
+   return json({members:list.results.map(m=>({...m,companies:JSON.parse(m.companies)}))});
+ }
+ const v=await request.json().catch(()=>null);
+ if(!v)return json({error:'Invalid details'},400);
+ if(actor!==owner){
+   if(method!=='POST'||typeof v.code!=='string'||v.code.length!==36)return json({error:'Invite code required'},403);
+   const result=await db.prepare('UPDATE stockpilot_members SET identity=?,invitation=NULL WHERE invitation=? AND identity IS NULL AND expires>? AND NOT EXISTS(SELECT 1 FROM stockpilot_members WHERE identity=?)').bind(actor,await inviteHash(v.code),Date.now(),actor).run();
+   return result.meta.changes?json({ok:true}):json({error:'Invalid or expired code, or account already linked.'},403);
+ }
+ if(method==='DELETE'){
+   if(!v.id)return json({error:'Select a user'},400);
+   await db.prepare('DELETE FROM stockpilot_members WHERE id=?').bind(v.id).run();
+   return json({ok:true});
+ }
+ if(!['POST','PUT'].includes(method))return json({error:'Method not allowed'},405);
+ const available=await accountList(db,owner);
+ if(!['manager','viewer'].includes(v.role)||!Array.isArray(v.companies)||!v.companies.length||!v.companies.every(id=>available.some(a=>a.id===id)))return json({error:'Choose a role and at least one company.'},400);
+ const companies=JSON.stringify([...new Set(v.companies)]);
+ if(method==='PUT'){
+   const result=await db.prepare('UPDATE stockpilot_members SET role=?,companies=? WHERE id=?').bind(v.role,companies,v.id).run();
+   return result.meta.changes?json({ok:true}):json({error:'User not found'},404);
+ }
+ const name=String(v.name||'').trim(),email=String(v.email||'').toLowerCase().trim();
+ if(!name||name.length>80||email.length>254||!/^\S+@\S+\.\S+$/.test(email))return json({error:'Enter a name and email.'},400);
+ const code=crypto.randomUUID();
+ const result=await db.prepare('INSERT OR IGNORE INTO stockpilot_members(id,name,email,role,companies,invitation,expires) VALUES (?,?,?,?,?,?,?)').bind(crypto.randomUUID(),name,email,v.role,companies,await inviteHash(code),Date.now()+86400000).run();
+ return result.meta.changes?json({code}):json({error:'Email already listed. Edit or remove the existing user.'},409);
+}
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
  if(!path.startsWith('/api/')){let file=path==='/'?'/index.html':path,asset=ASSETS[file];if(!asset)return new Response('Not found',{status:404});return new Response(asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}})}
- const user=request.headers.get('oai-authenticated-user-id');if(!user)return json({error:'Sign in to access the inventory workspace.'},401);
+ const actor=request.headers.get('oai-authenticated-user-id');if(!actor)return json({error:'Sign in to access the inventory workspace.'},401);
  if(!['GET','HEAD'].includes(request.method)){let origin=request.headers.get('Origin');if(origin&&origin!==url.origin)return json({error:'Invalid origin'},403);if(request.headers.get('X-StockPilot')!=='1')return json({error:'Invalid request'},403)}
 
  try{
+   const user=env.STOCK_OWNER||(await env.DB.prepare('SELECT identity FROM stockpilot_owner WHERE slot=1').bind().first())?.identity;
+   if(!user)return json({error:'Owner configuration required'},403);
+   if(path==='/api/team')return await teamApi(request,env.DB,actor,user);
+   const member=actor===user?null:await env.DB.prepare('SELECT role,companies FROM stockpilot_members WHERE identity=?').bind(actor).first();
+   if(actor!==user&&!member)return json({join:true,error:'Invitation required'},403);
+   const role=member?.role||'owner';
+   const allowed=member?JSON.parse(member.companies):null;
+   const visible=async()=> (await accountList(env.DB,user)).filter(a=>!allowed||allowed.includes(a.id));
+   if(member&&(path==='/api/weekly'||(path==='/api/accounts'&&request.method!=='GET')||(role==='viewer'&&request.method!=='GET')))return json({error:'Access denied'},403);
    if (path==='/api/accounts') {
      if (request.method==='POST') return await createAccount(request,env.DB,user);
-     if (request.method==='GET') return json({accounts:await accountList(env.DB,user)});
+     if (request.method==='GET') return json({accounts:await visible()});
      return json({error:'Method not allowed'},405);
    }
    const id = url.searchParams.get('account') ?? 'shared';
    if (url.searchParams.getAll('account').length>1) return json({error:'Choose one account.'},400);
+   if(allowed&&!allowed.includes(id))return json({error:'Company access denied',first:allowed[0]},403);
    const key=workspaceId(user,id);
    if(path==='/api/weekly'){
      const reportOwner='brand:'+encodeURIComponent(user)+':';
-     if(request.method==='GET')return json(await env.DB.prepare('SELECT recipient,weekday,enabled FROM weekly_schedule WHERE workspace=?').bind(reportOwner).first()||{recipient:env.REPORT_OWNER===user?(env.REPORT_RECIPIENT||''):'',weekday:1,enabled:0});
+     if(request.method==='GET')return json(await env.DB.prepare('SELECT recipient,weekday,enabled FROM weekly_schedule WHERE workspace=?').bind(reportOwner).first()||{recipient:actor===user?(env.REPORT_RECIPIENT||''):'',weekday:1,enabled:0});
      if(request.method!=='PUT')return json({error:'Method not allowed'},405);
      const v=await request.json().catch(()=>null);
      if(!v||typeof v.enabled!=='boolean'||!Number.isInteger(v.weekday)||v.weekday!==1||
@@ -100,11 +147,13 @@ export default {async fetch(request,env){
      return json({saved:true});
    }
    if (path==='/api/workspace' && request.method==='GET') {
-     const accounts=await accountList(env.DB,user);
+     const accounts=await visible();
      if (!accounts.some(a=>a.id===id)) return json({error:'Account not found'},404);
      const row=await env.DB.prepare('SELECT revision,payload,updated_at FROM inventory_workspace WHERE id=?').bind(key).first();
-     return json({account:id,accounts,cacheScope:encodeURIComponent(user),revision:row?.revision||0,
-       data:row?JSON.parse(row.payload):null,updatedAt:row?.updated_at||null});
+     let data=row?JSON.parse(row.payload):null;
+     if(data&&role==='viewer')data={demo:false,moves:[],products:data.products.map(({sku,name,brand,color,stock,image,productTag})=>({sku,name,brand:brand||'',color,stock,image,productTag}))};
+     return json({account:id,accounts,role,cacheScope:encodeURIComponent(actor),revision:row?.revision||0,
+       data,updatedAt:row?.updated_at||null});
    }
    if (!defaults.some(a=>a.id===id) && !await env.DB.prepare(
      'SELECT id FROM inventory_accounts WHERE owner_id=? AND id=?'

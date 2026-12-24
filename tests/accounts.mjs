@@ -53,7 +53,7 @@ async function request(path, {user='owner', method='GET', body, headers={}, stat
     body = JSON.stringify(body);
   }
   if (method !== 'GET' && !h.has('X-StockPilot')) h.set('X-StockPilot', '1');
-  const response = await worker.fetch(new Request(base + path, {method, headers:h, body}), {DB, BUCKET});
+  const response = await worker.fetch(new Request(base + path, {method, headers:h, body}), {DB, BUCKET, STOCK_OWNER:'owner'});
   assert.equal(response.status, status, method + ' ' + path + ' for ' + user);
   return response;
 }
@@ -94,9 +94,8 @@ await put('stellar-drive', 1, 43);
 await check('keyzone', 2, snapshot(12));
 await check('stellar-drive', 2, snapshot(43));
 await check(undefined, 5, snapshot(22));
-await check('keyzone', 0, null, 'second-user');
-await put('keyzone', 0, 66, {user:'second-user'});
-await check('keyzone', 1, snapshot(66), 'second-user');
+await request(workspace('keyzone'),{user:'second-user',status:403});
+await put('keyzone',0,66,{user:'second-user',status:403});
 await check('keyzone', 2, snapshot(12));
 
 await request(workspace('unknown'), {status:404});
@@ -108,10 +107,10 @@ assert.equal(account.name, 'Nebula');
 assert.ok(account.id && !defaults.some(a => a.id === account.id));
 await create('nebula', {status:409});
 assert.ok((await json(accounts)).accounts.some(a => a.id === account.id));
-assert.ok(!(await json(accounts, {user:'second-user'})).accounts.some(a => a.id === account.id));
+await request(accounts,{user:'second-user',status:403});
 await put(account.id, 0, 55);
-await request(workspace(account.id), {user:'second-user', status:404});
-await put(account.id, 1, 1, {user:'second-user', status:404});
+await request(workspace(account.id), {user:'second-user', status:403});
+await put(account.id, 1, 1, {user:'second-user', status:403});
 await check(account.id, 1, snapshot(55));
 await check(undefined, 5, snapshot(22));
 
@@ -125,6 +124,6 @@ assert.equal(image.headers.get('Content-Type'), 'image/png');
 assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
 await request(url.replace('keyzone','stellar-drive'), {status:404});
 await request(url.split('?')[0], {status:404});
-await request(url, {user:'second-user', status:404});
+await request(url, {user:'second-user', status:403});
 sqlite.close();
 console.log('Account creation, permissions, legacy data, separate revisions and product images passed');

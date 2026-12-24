@@ -107,3 +107,11 @@
   .by-brand td:before{margin:0}
   .brand-qty strong{min-width:0}
 }
+#teamPanel{margin-bottom:18px;padding:20px;overflow-wrap:anywhere}
+.team-line,.team-choices{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px 0}
+.team-line+.team-line{border-top:1px solid var(--line)}
+.team-edit,.team-join{display:grid;gap:12px;padding:18px;max-width:620px;border:1px solid var(--line);border-radius:12px}
+.team-choices{justify-content:flex-start}
+.team-choices input{width:auto;accent-color:var(--blue)}
+#teamMessage:not(:empty){padding:14px;background:var(--action-soft);margin:12px 0;border-radius:9px}
+[data-role=viewer] :is(#nav,#appearanceLink,#bulkHubBtn,#scanBtn,#addBtn,#demo),[data-role=manager] #addAccount,[data-role=viewer] #addAccount{display:none!important}

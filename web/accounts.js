@@ -44,7 +44,7 @@ function activateAccount(result) {
   if(!account || !result.cacheScope) throw Error('Account unavailable');
   accounts=result.accounts;
   currentAccount=account;
-  cacheSuffix=isMainAccount?'':':'+result.cacheScope+':'+selectedAccount;
+  cacheSuffix=isMainAccount&&(!result.role||result.role==='owner')?'':':'+result.cacheScope+':'+selectedAccount;
   key=scopedKey('stockpilot-v1');
   try {localStorage.setItem('stockpilot-last-account',selectedAccount)} catch {}
   history.replaceState(null,'',accountURL(selectedAccount));
@@ -77,7 +77,7 @@ function openAccounts() {
   error.textContent='';
   form.reset();
   form.hidden=true;
-  $('#addAccount').hidden=false;
+  $('#addAccount').hidden=cloud.role!=='owner';
   $('#addAccount').onclick=()=>{
     error.textContent='';
     form.hidden=false;
@@ -88,7 +88,7 @@ function openAccounts() {
   $('#accountCancel').onclick=()=>{
     form.hidden=true;
     error.textContent='';
-    $('#addAccount').hidden=false;
+    $('#addAccount').hidden=cloud.role!=='owner';
     $('#addAccount').focus();
   };
   $('#accountList').onclick=e=>{
