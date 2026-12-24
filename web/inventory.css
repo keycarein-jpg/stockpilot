@@ -362,3 +362,11 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 #movementResults .tablewrap{max-height:60vh;overflow:auto}
 #movementResults th{position:sticky;top:0;background:var(--surface);z-index:1}
 #movementResults :is(td,th){white-space:nowrap;padding:12px}
+#dlg:has(#skuAlertEditor){width:min(860px,96vw)}
+#skuAlertEditor .tablewrap{max-height:42vh;overflow:auto}
+#skuAlertEditor th{position:sticky;top:0;background:var(--surface)}
+#skuAlertEditor small{display:block;color:var(--muted)}
+#skuAlertEditor td input{width:130px}
+#skuAlertEditor tr[hidden]{display:none}
+#skuAlertEditor .actions{align-items:end;flex-wrap:wrap}
+#alertFeedback{color:var(--action-ink);font-weight:600}

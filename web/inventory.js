@@ -269,6 +269,7 @@ function inventory(){
       <h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>
       <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-label="${label}" title="${label}" aria-pressed="${invPrefs.mode===key}">${layoutIcon(key)}</button>`).join('')}</div>
       ${invColumnMenu()}
+      <button type="button" class="secondary" id="setSkuAlerts">Set stock alerts</button>
       ${view==="inventory"?'<button type="button" class="secondary" id="physicalCount">Physical Stock</button>':""}
       ${view==='inventory'?'':'<button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>'}
     </div>
@@ -567,7 +568,7 @@ function saveVariants(fd){
     const stock=Number(v.stock),salePrice=Number(v.salePrice),costPrice=Number(v.costPrice);
     if(!Number.isSafeInteger(stock)||stock<0||![salePrice,costPrice].every(n=>Number.isFinite(n)&&n>=0))fail('Check quantity and prices.');
     return {sku:v.sku,name:fd.getAll('v_itemName')[i]?.trim()||[name,v.model,v.color].filter(Boolean).join(' · '),brand,productTag:(fd.get('productTag')||'').trim(),category:fd.get('category').trim(),
-      channel:fd.get('channel'),lead:Number(fd.get('lead')),safety:Number(fd.get('safety')),color:v.color,asin:v.asin,
+      stockAlert:parseStockAlert(fd.get('stockAlert')),channel:fd.get('channel'),lead:Number(fd.get('lead')),safety:Number(fd.get('safety')),color:v.color,asin:v.asin,
       variantFamily:group,variantAttribute:v.model?(fd.getAll('v_kind')[i]||fd.get('attribute')||'Model'):'Color',variantModel:v.model,inventoryGroups:[group],barcode,stock,costPrice,salePrice,
       image:validPhotoLink(image)?image:'',lots:[],orders:0,units:0,bb:0,views:null,oosViews:null,monthlySales:null};
   });
@@ -584,6 +585,7 @@ function productLayout(a,editing,field){
   return `<div class="product-editor">
     ${editing?'':'<label class="variant-switch"><input type="checkbox" id="variantSwitch" name="useVariants"> Add product with variations</label>'}
     <div class="pe-grid pe-main">${block('name brand category productTag')}</div>
+    <div class="pe-grid">${block('stockAlert')}<small class="note">Alert at or below this quantity. Leave blank for automatic reorder level. Enter 0 for out-of-stock only.</small></div>
     <fieldset id="singleFields">
       <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
       ${editing?'':'<div class="entry-tools"><button type="button" class="inv-link" data-pe="single">Generate SKU</button><span class="note">Blank SKU and barcode fields are filled automatically.</span></div>'}
@@ -793,7 +795,7 @@ function setItemActivity(skus,active){
 }
 
 function itemOverview(p){
- const fields=[['Item name',p.name],['Model',p.variantModel],['SKU',p.sku],['Product Tag',p.productTag],['Category',p.category],['Color',p.color],['Brand',p.brand],['ASIN',p.asin],['Barcode',p.barcode],['Channel',p.channel],['Selling price',money(p.salePrice)],['Cost price',money(p.costPrice)]];
+ const fields=[['Item name',p.name],['Model',p.variantModel],['SKU',p.sku],['Product Tag',p.productTag],['Stock alert',fmt(reorder(p))+(p.stockAlert==null?' · Auto':' · Custom')],['Category',p.category],['Color',p.color],['Brand',p.brand],['ASIN',p.asin],['Barcode',p.barcode],['Channel',p.channel],['Selling price',money(p.salePrice)],['Cost price',money(p.costPrice)]];
  const pictures=[['Front',p.image],['Rear',p.rearImage],...(Array.isArray(p.otherImages)?p.otherImages:[]).map((src,i)=>['Other '+(i+1),src])];
  const upload=(slot,title,multi=false)=>`<label class="sp-upload">${title}<input type="file" data-slot="${slot}" accept="image/jpeg,image/png,image/webp" ${multi?'multiple':''}></label>`;
  return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
@@ -889,3 +891,82 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
  if(['Enter',' '].includes(e.key)&&e.target.matches?.('.tableProduct[data-open-item]')){e.preventDefault();openStockItem(e.target.dataset.openItem)}
 });
+
+function alertTemplate(products){
+ return [['SKU','Product name','Stock Alert Qty'],...products.map(p=>[p.sku,p.name,p.stockAlert??'Auto'])];
+}
+function readAlertSheet(text,products){
+ const [header,...rows]=parseCSV(text);
+ const keys=(header||[]).map(norm);
+ const skuCol=keys.indexOf('sku'),limitCol=keys.findIndex(k=>aliases.stockAlert.includes(k));
+ if(skuCol<0||limitCol<0)throw Error('Use the SKU and Stock Alert Qty columns.');
+ const known=new Set(products.map(p=>p.sku)),changes=new Map();
+ for(const row of rows){
+   const sku=String(row[skuCol]??'').trim(),raw=String(row[limitCol]??'').trim();
+   if(!raw)continue;
+   if(!known.has(sku))throw Error('Unknown or missing SKU: '+sku);
+   if(changes.has(sku))throw Error('Repeated SKU: '+sku);
+   try{changes.set(sku,parseStockAlert(raw))}catch(err){throw Error(sku+' · '+err.message)}
+ }
+ if(!changes.size)throw Error('No alert quantities found.');
+ return changes;
+}
+function saveAlertLimits(changes){
+ businessTransaction(d=>{
+   const bySku=new Map(d.products.map(p=>[p.sku,p]));
+   for(const [sku,limit] of changes){
+     if(!bySku.has(sku))throw Error('Product list changed. Reopen stock alerts.');
+     bySku.get(sku).stockAlert=parseStockAlert(limit);
+   }
+ });
+}
+function openSkuAlerts(){
+ const products=data.products;
+ if(!products.length)return toast('Add a product first.');
+ modal('Set stock alerts',`<div id="skuAlertEditor">
+ <p>Low stock starts at or below the limit. Leave the field empty for Auto or enter 0 for out-of-stock only.</p>
+ <div class="actions"><button type="button" class="secondary" id="alertDownload">Download Excel template</button>
+ <label class="field">Import limits (.xlsx or CSV)<input type="file" id="alertUpload" accept=".xlsx,.csv"></label></div>
+ <p class="note">In a file, blank cells keep existing limits. Enter Auto to reset. Only alert limits are updated.</p>
+ <input type="search" id="alertQuery" aria-label="Search products" placeholder="Search SKU, product or tag">
+ <p id="alertFeedback" role="status"></p>
+ <div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Stock</th><th>Stock Alert Qty</th><th>Preview</th></tr></thead>
+ <tbody>${products.map((p,i)=>`<tr><td>${esc(p.name)}<small>${esc(p.sku)}</small></td><td>${fmt(p.stock)}</td><td><input type="text" inputmode="numeric" data-limit="${i}" aria-label="Alert for ${esc(p.sku)}" value="${p.stockAlert??''}" placeholder="Auto · ${fmt(reorder({...p,stockAlert:null}))}"></td><td></td></tr>`).join('')}</tbody></table></div></div>`,()=>{
+   if(!preview())throw Error('Correct invalid limits before saving.');
+   const changes=new Map();
+   inputs.forEach((input,i)=>{const p=products[i],limit=parseStockAlert(input.value);if(limit!==(p.stockAlert??null))changes.set(p.sku,limit)});
+   if(changes.size){saveAlertLimits(changes);render();toast(changes.size+' stock alerts updated.')}
+ },'Save limits');
+ const inputs=[...document.querySelectorAll('#skuAlertEditor [data-limit]')],feedback=$('#alertFeedback'),query=$('#alertQuery'),upload=$('#alertUpload');
+ function preview(){
+   let changed=0,invalid=0;
+   inputs.forEach((input,i)=>{
+     const p=products[i],cell=input.closest('tr').cells[3];
+     try{
+       const stockAlert=parseStockAlert(input.value);
+       if(stockAlert!==(p.stockAlert??null))changed++;
+       cell.innerHTML=badge({...p,stockAlert});
+     }catch{invalid++;cell.textContent='Invalid quantity'}
+   });
+   feedback.textContent=invalid?invalid+' invalid limits. Use whole numbers only.':changed+' changes across all SKUs';
+   return !invalid;
+ }
+ query.oninput=()=>inputs.forEach((input,i)=>{const p=products[i];input.closest('tr').hidden=![p.name,p.sku,p.productTag].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())});
+ query.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+ inputs.forEach(el=>el.oninput=preview);
+ $('#alertDownload').onclick=()=>downloadWorkbook(accountFile('stockpilot-alerts.xlsx'),{'Stock alerts':alertTemplate(products)});
+ upload.onchange=async()=>{
+   const file=upload.files[0];if(!file)return;
+   const save=$('#save');save.disabled=true;
+   try{
+     const limits=readAlertSheet(await uploadRows(file),products);
+     if(!upload.isConnected)return;
+     inputs.forEach((input,i)=>{const sku=products[i].sku;if(limits.has(sku))input.value=limits.get(sku)??''});
+     query.value='';query.oninput();preview();
+   }catch(err){feedback.textContent=err.message}
+   finally{upload.value='';if(upload.isConnected)save.disabled=false}
+ };
+ $('#dlg').addEventListener('close',()=>{$('#save').disabled=false},{once:true});
+ preview();
+}
+document.addEventListener('click',e=>{if(e.target.closest('#setSkuAlerts'))openSkuAlerts()});

@@ -239,3 +239,8 @@ run("resetInventory();invPrefs.mode='table';invPrefs.detailed=true;invPrefs.colu
 assert.equal(run('inventoryRows().length'),1);
 assert.doesNotMatch(run('pickToolbar(inventoryRows())'),/data-pick-action="all"/);
 assert.match(run('inventory()'),/<thead>[^]*data-pick-action="all"[^]*Product \/ SKU[^]*Product Tag[^]*RareFind/);
+assert.equal(run('status({stock:10,stockAlert:10})'),'low');
+assert.equal(run('status({stock:11,stockAlert:10})'),'in');
+assert.equal(run('status({stock:1,stockAlert:0})'),'in');
+assert.equal(run('status({stock:0,stockAlert:0})'),'out');
+assert.equal(run('reorder({stockAlert:null,monthlySales:30,lead:7,safety:5})'),12);
