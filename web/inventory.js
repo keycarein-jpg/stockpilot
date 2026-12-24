@@ -269,6 +269,7 @@ function inventory(){
       <h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>
       <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label])=>`<button data-inv-mode="${key}" aria-label="${label}" title="${label}" aria-pressed="${invPrefs.mode===key}">${layoutIcon(key)}</button>`).join('')}</div>
       ${invColumnMenu()}
+      ${view==="inventory"?'<button type="button" class="secondary" id="physicalCount">Physical Stock</button>':""}
       ${view==='inventory'?'':'<button class="secondary inv-export" data-act="export" title="Export the full workspace, including all products">Export all (.xlsx)</button>'}
     </div>
     <div class="inv-bar">

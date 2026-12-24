@@ -290,3 +290,10 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 #inv-results .pick-icon[aria-pressed=true]{color:white;background:var(--action-ink)}
 #inv-results .select-head{width:42px;text-align:center}
 #inv-results .grid-pick{display:inline-flex;align-items:center;gap:7px;font-size:.84rem;margin-bottom:8px}
+#dlg:has(#physicalSheet){width:min(920px,96vw)}
+#physicalSheet .tablewrap{max-height:42vh;margin:12px 0}
+#physicalSheet th{position:sticky;top:0;background:var(--surface)}
+#physicalSheet td input{width:85px;padding:7px}
+#physicalSheet tr[hidden]{display:none}
+#physicalSheet td small{display:block;color:var(--muted)}
+#phyTotal{font-weight:600}

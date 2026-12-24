@@ -40,16 +40,16 @@ function stageBulkTransaction(){
 }
 function commitBulk(){try{let r=stageBulkTransaction();if(!confirm('Confirm '+bulk.type.toUpperCase()+' for '+r.lineCount+' line(s) / '+r.total+' units in '+companyName()+'?'))return;storeWorkspace(r.staged);data=r.staged;bulk.rows=[];bulk.reference='';bulk.party='';bulk.note='';bulk.selected.clear();render();toast('Saved '+r.lineCount+' lines · '+r.batchId);$('#scanCode').focus()}catch(e){toast(e.message)}}
 function bulkCreateProducts(){
- modal('Bulk create products','<p>Copy rows from Excel or paste tab-separated values in this order. The first row may contain the headers.</p><p class="note"><strong>SKU · Product name · ASIN · Brand · Opening stock · Barcode · Category (optional) · Color (optional)</strong></p><textarea name="rows" class="bulk-paste" rows="10" placeholder="SKU-001&#9;Product name&#9;B00EXAMPLE&#9;'+esc(accountBrand('KeyCare'))+'&#9;20&#9;0012345"></textarea><p class="note">SKU and product name are required. Empty brand becomes '+esc(accountBrand('Unassigned'))+', empty opening stock becomes zero, and empty barcode is generated automatically. Existing SKUs will not be overwritten.</p><button type="button" class="secondary" data-bulk="master-template">Download template</button>',fd=>{
+ modal('Bulk create products','<p>Copy rows from Excel or paste tab-separated values in this order. The first row may contain the headers.</p><p class="note"><strong>SKU · Product name · ASIN · Brand · Opening stock · Barcode · Category (optional) · Color (optional) · Product Tag Code (optional)</strong></p><textarea name="rows" class="bulk-paste" rows="10" placeholder="SKU-001&#9;Product name&#9;B00EXAMPLE&#9;'+esc(accountBrand('KeyCare'))+'&#9;20&#9;0012345"></textarea><p class="note">SKU and product name are required. Empty brand becomes '+esc(accountBrand('Unassigned'))+', empty opening stock becomes zero, and empty barcode is generated automatically. Existing SKUs will not be overwritten.</p><button type="button" class="secondary" data-bulk="master-template">Download template</button>',fd=>{
    let raw=String(fd.get('rows')||'').trim();if(!raw)throw Error('Paste your product rows first.');let rows=parseCSV(raw),seen=new Set(data.products.map(p=>p.sku)),used=new Set(barcodeEntries().map(x=>x.code)),products=[];
    if(norm(rows[0][0])==='sku'&&['productname','name'].includes(norm(rows[0][1]||'')))rows.shift();
-   for(let i=0;i<rows.length;i++){let [sku='',name='',asin='',brand='',stock='',barcode='',category='',color='']=rows[i].map(x=>x.trim());if(!sku||!name)throw Error('Row '+(i+1)+': SKU and product name are required.');if(seen.has(sku))throw Error('Duplicate SKU: '+sku);let n=stock===''?0:Number(stock);if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid opening stock for '+sku);if(barcode&&used.has(barcode))throw Error('Duplicate barcode: '+barcode);barcode=barcode||newWarehouseCode('PR',used);used.add(barcode);seen.add(sku);products.push({sku,name,asin,category,color,brand:brand||accountBrand('Unassigned'),channel:'Other',stock:n,barcode,monthlySales:null,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,lots:[]})}
+   for(let i=0;i<rows.length;i++){let [sku='',name='',asin='',brand='',stock='',barcode='',category='',color='',productTag='']=rows[i].map(x=>x.trim());if(!sku||!name)throw Error('Row '+(i+1)+': SKU and product name are required.');if(seen.has(sku))throw Error('Duplicate SKU: '+sku);let n=stock===''?0:Number(stock);if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid opening stock for '+sku);if(barcode&&used.has(barcode))throw Error('Duplicate barcode: '+barcode);barcode=barcode||newWarehouseCode('PR',used);used.add(barcode);seen.add(sku);products.push({sku,name,asin,category,color,productTag,brand:brand||accountBrand('Unassigned'),channel:'Other',stock:n,barcode,monthlySales:null,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,lots:[]})}
    if(!products.length)throw Error('No product rows found.');let staged=structuredClone(data);staged.products.push(...products);for(let p of products)if(p.stock)staged.moves.push({date:new Date().toISOString(),sku:p.sku,type:'Opening stock',delta:p.stock,after:p.stock,note:'Bulk product creation'});checkWorkspace(staged);storeWorkspace(staged);data=staged;for(let p of products)queueLine(p,'',0);go('scan');toast(products.length+' products created and added to batch.');
  },'Create all products')
 }
 document.addEventListener('click',e=>{let b=e.target.closest('[data-bulk]');if(!b)return;let a=b.dataset.bulk;
  if(a==='master')return bulkCreateProducts();
- if(a==='master-template')return download('stockpilot-bulk-products.csv',csv(['SKU','Product name','ASIN','Brand','Opening stock','Barcode','Category','Color'],[]));
+ if(a==='master-template')return download('stockpilot-bulk-products.csv',csv(['SKU','Product name','ASIN','Brand','Opening stock','Barcode','Category','Color','Product Tag Code'],[]));
  if(a==='type'){bulk.type=b.dataset.type;document.querySelectorAll('[data-bulk="type"]').forEach(x=>x.classList.toggle('active',x.dataset.type===bulk.type));updateBulkSummary()}
  if(a==='add-all')addCatalogProducts(data.products);
  if(a==='add-selected')addCatalogProducts(data.products.filter(p=>bulk.selected.has(p.sku)));
@@ -68,17 +68,17 @@ document.addEventListener('change',e=>{let t=e.target;if(t.dataset?.pick){if(t.c
 function planReceipt(text,warehouse,reference){
   if(!data.warehouses.some(w=>w.id===warehouse))throw Error('Select a warehouse.');
   const rows=parseCSV(text), head=(rows[0]||[]).map(norm);
-  let columns=rows.every(r=>r.length===2)?[0,-1,1]:[0,1,2,3,4,5,6,7];
+  let columns=rows.every(r=>r.length===2)?[0,-1,1]:[0,1,2,3,4,5,6,7,8];
   if(head.includes('sku')&&head.some(x=>['qty','quantity','stock','openingstock','receivedqty','qtyreceived'].includes(x))){
     rows.shift();
-    columns=[['sku'],['productname','name','product'],['qty','quantity','stock','openingstock','receivedqty','qtyreceived'],['brand'],['color','colour'],['barcode'],['category'],['asin']].map(keys=>head.findIndex(x=>keys.includes(x)));
+    columns=[['sku'],['productname','name','product'],['qty','quantity','stock','openingstock','receivedqty','qtyreceived'],['brand'],['color','colour'],['barcode'],['category'],['asin'],aliases.productTag].map(keys=>head.findIndex(x=>keys.includes(x)));
   }
   if(!rows.length)throw Error('Paste product rows or select a CSV file.');
   const known=new Map(data.products.map(p=>[p.sku,p])), seen=new Set(), used=new Set(barcodeEntries().map(x=>x.code));
   const ref=reference.trim();
   if(ref&&data.moves.some(m=>m.receiptRef?.toLowerCase()===ref.toLowerCase()))throw Error('Receipt reference already posted.');
   const items=rows.map((row,i)=>{
-    const [sku,name,amount,brand,color,code,category,asin]=columns.map(j=>(row[j]||'').trim());
+    const [sku,name,amount,brand,color,code,category,asin,productTag]=columns.map(j=>(row[j]||'').trim());
     if(!sku||seen.has(sku))throw Error('Row '+(i+1)+': missing or repeated SKU '+sku);
     seen.add(sku);
     const p=known.get(sku),qty=Number(amount),before=p?.stock??0;
@@ -89,9 +89,9 @@ function planReceipt(text,warehouse,reference){
     if(!p){
       if(code&&used.has(code))throw Error('Duplicate barcode for '+sku);
       const barcode=code||newWarehouseCode('PR',used);used.add(barcode);
-      product={sku,name,brand:brand||accountBrand('Unassigned'),color,category,asin,barcode,channel:'Other',stock:0,warehouseStock:{main:0},monthlySales:null,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,lots:[]};
+      product={sku,name,brand:brand||accountBrand('Unassigned'),color,category,asin,productTag,barcode,channel:'Other',stock:0,warehouseStock:{main:0},monthlySales:null,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,lots:[]};
     }
-    return {sku,name:p?.name||name,qty,before,product};
+    return {sku,name:p?.name||name,qty,before,product,productTag:productTag||p?.productTag||'',tagInput:productTag||''};
   });
   return {items,warehouse,ref,account:selectedAccount};
 }
@@ -105,6 +105,7 @@ function postReceipt(plan,supplier=null){
       let p=known.get(line.sku);
       if(line.product){if(p)throw Error('Product already exists. Review again.');p=structuredClone(line.product);d.products.push(p)}
       if(!p||p.stock!==line.before)throw Error('Stock changed. Review again.');
+      if(line.tagInput)p.productTag=line.tagInput;
       moveStock(p,whToken(warehouse),'Stock in',line.qty,(supplier?supplier.name+' · ':'')+(line.product?'New product':'Bulk receipt')+(ref?' · '+ref:''));
       Object.assign(d.moves.at(-1),{batchId,receiptRef:ref,before:line.before,contactId:supplier?.id||null});
     }
@@ -131,17 +132,17 @@ function receiveProducts(mode=''){
       <div id="itemArea" hidden><video id="itemVideo" muted playsinline></video><button type="button" class="secondary" id="itemStop">Stop camera</button></div>
       <div id="itemResult" role="status"></div>
     </div>
-    <p>Paste Excel rows or upload CSV. Supplier receipts add stock. New products need a name. Customer orders use existing SKUs and deduct stock when shipped. For existing items, you can paste just SKU and Qty.</p>
+    <p>Paste Excel rows or upload CSV. Supplier receipts add stock. New products need a name. Product Tag Code is optional. A new code replaces the existing tag on receipt. Leave blank to keep it. Customer orders use existing SKUs and deduct stock when shipped. For existing items, you can paste just SKU and Qty.</p>
     <div class="fields"><label class="field">Warehouse<select name="dest">${warehouseOptions()}</select></label>
     <label class="field">Reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
     <p><button type="button" class="secondary" id="receiptTemplate">Download CSV template</button></p>
     <label class="field">Upload Excel, CSV or TSV<input id="receiptFile" type="file" accept=".xlsx,.csv,.tsv,.txt"></label>
-    <label class="field">SKU · Product name · Qty · Brand · Color · Barcode · Category · ASIN
+    <label class="field">SKU · Product name · Qty · Brand · Color · Barcode · Category · ASIN · Product Tag Code
     <textarea class="bulk-paste" name="receiptRows" rows="5" placeholder="SKU-01,Black cover,15&#10;SKU-02,,20"></textarea></label>
     <div id="receiptReview" aria-live="polite"></div>`,fd=>{
       try{
         const plan=prepare(fd.get('receiptRows'),fd.get('dest'),fd.get('receipt'));
-        if(!reviewed||JSON.stringify(plan.items.map(i=>[i.sku,i.before,!!i.product,i.qty]))!==reviewed)throw Error('Review the updated quantities first.');
+        if(!reviewed||JSON.stringify(plan.items.map(i=>[i.sku,i.before,!!i.product,i.qty,i.productTag]))!==reviewed)throw Error('Review the updated quantities first.');
         if(selling()){
           const buyer=selection().c;
           $('#dlg').addEventListener('close',()=>fillSale(plan,buyer,fd.get('receipt')),{once:true});
@@ -156,8 +157,8 @@ function receiveProducts(mode=''){
     save.disabled=true;reviewed=null;
     try{
       const {items,warehouse}=prepare(form.elements.receiptRows.value,form.elements.dest.value,form.elements.receipt.value);
-      reviewed=JSON.stringify(items.map(i=>[i.sku,i.before,!!i.product,i.qty]));
-      review.innerHTML=selling()?'<h3>Sales order · '+items.length+' SKUs</h3><p>Review prices next. Stock changes on shipment.</p><div class="tablewrap"><table><tr><th>Product</th><th>Qty</th></tr>'+items.map(i=>'<tr><td>'+esc(i.sku+' · '+i.name)+'</td><td>'+i.qty+'</td></tr>').join('')+'</table></div>':'<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">Receiving into '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>SKU / Product</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
+      reviewed=JSON.stringify(items.map(i=>[i.sku,i.before,!!i.product,i.qty,i.productTag]));
+      review.innerHTML=selling()?'<h3>Sales order · '+items.length+' SKUs</h3><p>Review prices next. Stock changes on shipment.</p><div class="tablewrap"><table><tr><th>Product</th><th>Qty</th></tr>'+items.map(i=>'<tr><td>'+esc(i.sku+' · '+i.name)+'</td><td>'+i.qty+'</td></tr>').join('')+'</table></div>':'<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">Receiving into '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>SKU / Product</th><th>Product Tag Code</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+esc(i.productTag||'—')+'</td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
       save.disabled=false;
     }catch(e){review.innerHTML='<p class="red">'+esc(e.message)+'</p>'}
   }
@@ -197,8 +198,8 @@ function addScanRow(raw,code,sale=false,newName=''){
   else if(sale)throw Error('Unknown barcode. Select an existing product for sales.');
   else if(!newName)return null;
   else items.push({sku:code,name:newName,qty:1,product:{barcode:code}});
-  return csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],
-    items.map(({sku,name,qty,product:q})=>[sku,name,qty,q?.brand,q?.color,q?.barcode,q?.category,q?.asin]));
+  return csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN','Product Tag Code'],
+    items.map(({sku,name,qty,product:q,tagInput})=>[sku,name,qty,q?.brand,q?.color,q?.barcode,q?.category,q?.asin,tagInput]));
 }
 function attachItemScanner(form,preview,selling,mode){
   const input=$('#itemCode'),rows=form.elements.receiptRows,result=$('#itemResult');
@@ -235,7 +236,7 @@ document.addEventListener('click',e=>{
 });
 
 function downloadReceiptTemplate(){
-  download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN'],[]));
+  download('stock-receipt.csv',csv(['SKU','Product name','Qty','Brand','Color','Barcode','Category','ASIN','Product Tag Code'],[]));
 }
 function openBulkHub(){
   const count=pickedProducts().length;
@@ -264,7 +265,7 @@ document.addEventListener('click',e=>{
 });
 
 let variationUpload=false;
-const variationHeaders=['Parent product','Brand','SKU','Color','Model','Size','Stock','Cost price','Selling price','Barcode','ASIN','Category','Item name'];
+const variationHeaders=['Parent product','Brand','SKU','Color','Model','Size','Stock','Cost price','Selling price','Barcode','ASIN','Category','Item name','Product Tag Code'];
 function prepareVariationSheet(headers,source){
   const idx=(...keys)=>headers.findIndex(k=>keys.includes(k));
   const parent=idx('parentproduct','parentname','variantfamily','variationgroup','parentproductname','parent','productname');
@@ -308,3 +309,82 @@ function validateImportedFamilies(products,meta){
     combos.set(key,p.sku);
   }
 }
+
+function physicalRows(warehouse){
+ return data.products.flatMap(p=>[whToken(warehouse),...p.lots.filter(l=>(l.warehouseId||MAIN)===warehouse).map(l=>l.id)].map(token=>{
+   const {qty,l}=stockLocation(p,token);
+   return {sku:p.sku,name:p.name,tag:p.productTag,code:l?.barcode||p.barcode,token,warehouse,before:qty,place:l?[l.number,l.box].filter(Boolean).join(' / '):'Loose stock'};
+ }));
+}
+function physicalPlan(rows,values,mode){
+ if(!['count','add'].includes(mode))throw Error('Choose a valid entry type.');
+ const plan=[];
+ for(const [i,row] of rows.entries()){
+   const raw=String(values[i]??'').trim();if(!raw)continue;
+   const n=Number(raw),after=mode==='add'?row.before+n:n;
+   if(!/^\d+$/.test(raw)||!Number.isSafeInteger(after)||(mode==='add'&&!n))throw Error('Check quantity for '+row.sku);
+   plan.push({...row,after,delta:after-row.before});
+ }
+ if(!plan.length)throw Error('Enter at least one quantity.');
+ return plan;
+}
+function postPhysical(plan,mode,note){
+ const batchId='PHY-'+crypto.randomUUID().slice(0,8);
+ businessTransaction(d=>{
+   const products=new Map(d.products.map(p=>[p.sku,p]));
+   for(const row of plan){
+     const p=products.get(row.sku),location=p&&stockLocation(p,row.token);
+     if(!p||location.id!==row.warehouse||location.qty!==row.before||(!location.l&&row.token!==whToken(row.warehouse)))throw Error('Stock changed. Reopen Physical Stock and review '+row.sku);
+     moveStock(p,row.token,'Set quantity',row.after,note);
+     Object.assign(d.moves.at(-1),{batchId,before:row.before,type:mode==='add'?'Stock in':'Physical count',note:'Physical stock: '+row.before+' → '+row.after+(note?' · '+note:'')});
+   }
+ });
+}
+function openPhysical(){
+ if(!data.products.length)return toast('Add a product first.');
+ let rows=[],lastWarehouse=MAIN,lastMode='count';
+ modal('Physical Stock · '+companyName(),`
+ <div id="physicalSheet">
+ <div class="fields"><label class="field">Warehouse<select id="phyWarehouse">${warehouseOptions()}</select></label>
+ <label class="field">Entry type<select id="phyMode"><option value="count">Actual count</option><option value="add">Add received units</option></select></label></div>
+ <p class="note" id="phyHelp"></p>
+ <label class="field">Find products<input id="phySearch" type="search" placeholder="SKU, product, tag or barcode"></label>
+ <div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Location</th><th>System</th><th id="phyLabel">Count</th><th>Change</th><th>After</th></tr></thead><tbody></tbody></table></div>
+ <p id="phyTotal" role="status"></p>
+ <label class="field">Note (optional)<input id="phyNote" placeholder="Stock check or delivery reference"></label></div>`,()=>{
+   const plan=physicalPlan(rows,values(),lastMode);
+   const up=plan.reduce((s,r)=>s+Math.max(0,r.delta),0),down=plan.reduce((s,r)=>s+Math.max(0,-r.delta),0);
+   if(!confirm(whName(lastWarehouse)+' · '+plan.length+' entries, including any hidden by search. Add '+up+' units and subtract '+down+' units?'))throw Error('No stock changed.');
+   postPhysical(plan,lastMode,$('#phyNote').value.trim());render();toast('Physical stock saved in Stock history.');
+ },'Save stock');
+ const body=$('#physicalSheet tbody'),search=$('#phySearch'),wh=$('#phyWarehouse'),mode=$('#phyMode');
+ const values=()=>Array.from(body.querySelectorAll('input'),el=>el.value);
+ function draw(){
+   rows=physicalRows(lastWarehouse);search.value='';
+   $('#phyLabel').textContent=lastMode==='add'?'Add':'Count';
+   $('#phyHelp').textContent=(lastMode==='add'?'Enter only newly received units.':'Enter actual units at each location. Zero clears that location.')+' Count loose stock separately from boxes. Blank rows stay unchanged.';
+   body.innerHTML=rows.map(r=>`<tr><td>${esc(r.name)}<small>${esc(r.sku)}</small></td><td>${esc(r.place)}</td><td>${fmt(r.before)}</td><td><input type="text" inputmode="numeric" autocomplete="off" aria-label="${esc(r.sku+' '+r.place)}"></td><td>—</td><td>—</td></tr>`).join('');
+   $('#phyTotal').textContent='No entries yet';
+ }
+ function changeScope(){
+   if(values().some(Boolean)&&!confirm('Discard unsaved entries and switch?')){wh.value=lastWarehouse;mode.value=lastMode;return}
+   lastWarehouse=wh.value;lastMode=mode.value;draw();
+ }
+ wh.onchange=mode.onchange=changeScope;
+ search.oninput=()=>{const q=search.value.toLowerCase().trim();rows.forEach((r,i)=>{body.rows[i].hidden=![r.sku,r.name,r.tag,r.code,r.place].join(' ').toLowerCase().includes(q)})};
+ search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();body.querySelector('tr:not([hidden]) input')?.focus()}};
+ body.oninput=e=>{
+   const tr=e.target.closest('tr'),r=rows[tr.sectionRowIndex],raw=e.target.value.trim();
+   try{
+     const result=raw?physicalPlan([r],[raw],lastMode)[0]:null;
+     tr.cells[4].textContent=result?(result.delta>0?'+':'')+result.delta:'—';
+     tr.cells[5].textContent=result?fmt(result.after):'—';
+   }catch{tr.cells[4].textContent='Invalid';tr.cells[5].textContent='—'}
+   const v=values();try{
+     const plan=physicalPlan(rows,v,lastMode);
+     $('#phyTotal').textContent=plan.length+' entries · Net change: '+fmt(plan.reduce((n,r)=>n+r.delta,0))+' units (including filtered rows)';
+   }catch(err){$('#phyTotal').textContent=err.message}
+ };
+ draw();
+}
+document.addEventListener('click',e=>{if(e.target.closest('#physicalCount'))openPhysical()});
