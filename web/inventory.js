@@ -156,8 +156,46 @@ function invCards(rows,keys){
 }
 
 // Product-only cards keep a single caption independent of column preferences.
+function productCardWidth(value){
+ const n=Number(value);
+ return Number.isInteger(n)&&n>=150&&n<=650?n:325;
+}
+function savedCardWidth(){
+ try{return productCardWidth(localStorage.getItem(scopedKey('stockpilot-card-width')))}catch{return 325}
+}
+function imageSizeTools(){
+ const size=savedCardWidth();
+ return `<div class="photo-scale">
+ <label for="photoScale">Image size</label>
+ <button type="button" data-resize="-25" aria-label="Smaller images">−</button>
+ <input type="range" id="photoScale" min="150" max="650" step="25" value="${size}">
+ <button type="button" data-resize="25" aria-label="Larger images">+</button>
+ <output for="photoScale">${size} px</output>
+ <button type="button" data-resize="reset">Reset</button></div>`;
+}
+function resizeProductGrid(input){
+ const size=productCardWidth(input.value);
+ const bar=input.closest('.photo-scale');
+ bar.querySelector('output').textContent=size+' px';
+ bar.nextElementSibling.style.setProperty('--photo-width',size+'px');
+ try{localStorage.setItem(scopedKey('stockpilot-card-width'),String(size))}catch{}
+}
+document.addEventListener('input',e=>{
+ if(e.target.id==='photoScale')resizeProductGrid(e.target);
+ if(e.target.matches?.('.sp-square-export input')){
+   const panel=e.target.closest('.sp-square-export'),size=e.target.valueAsNumber;
+   panel.querySelector('small').textContent=e.target.validity.valid?size+' × '+size+' px · White background':'Enter a whole number from 1 to 2000 px.';
+   panel.querySelector('button').disabled=!e.target.validity.valid;
+ }
+});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('.photo-scale [data-resize]');if(!b)return;
+ const input=b.parentElement.querySelector('input');
+ input.value=b.dataset.resize==='reset'?325:Number(input.value)+Number(b.dataset.resize);
+ resizeProductGrid(input);
+});
 function invProducts(rows){
-  return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
+  return `${imageSizeTools()}<div class="inv-products" style="--photo-width:${savedCardWidth()}px">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
     <div class="inv-picture" data-open-item="${esc(p.sku)}">
       ${hasProductPhoto(p)?`<img referrerpolicy="no-referrer" src="${esc(p.image)}" width="2000" height="2000" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
@@ -804,7 +842,7 @@ function itemOverview(p){
  return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
  <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${(validPhotoLink(url)||(i===0&&linkedPhoto(url)))?`<img referrerpolicy="no-referrer" src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
  ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small>
- ${hasProductPhoto(p)?`<div class="sp-square-export"><select aria-label="Main image size"><option value="2000">2000 × 2000 px</option><option value="1000">1000 × 1000 px</option></select><button type="button" class="secondary" data-item-action="square">Download PNG</button><small role="status">Main image · White background</small></div>`:''}</div>
+ ${hasProductPhoto(p)?`<div class="sp-square-export"><label>Square size <input type="number" aria-label="Main image size in pixels" min="1" max="2000" step="1" required value="2000"> px</label><button type="button" class="secondary" data-item-action="square">Download PNG</button><small role="status">2000 × 2000 px · White background</small></div>`:''}</div>
  <div class="sp-balance"><h3>Stock on hand <b>${fmt(p.stock)}</b></h3>${data.warehouses.map(w=>`<div>${esc(w.name)} <b>${fmt(warehouseStock(p,w.id))}</b></div>`).join('')}<hr><div>Boxed <b>${fmt(lotTotal(p))}</b></div><div>Loose <b>${fmt(unassigned(p))}</b></div></div></section></div>`;
 }
 function itemActivityTable(p,tab){
@@ -977,12 +1015,12 @@ function openSkuAlerts(){
 document.addEventListener('click',e=>{if(e.target.closest('#setSkuAlerts'))openSkuAlerts()});
 
 function squarePhotoBounds(width,height,size){
- if(![1000,2000].includes(size)||!(width>0&&height>0))throw Error('Invalid image dimensions');
+ if(!Number.isInteger(size)||size<1||size>2000||!(width>0&&height>0))throw Error('Invalid image dimensions');
  const scale=size/Math.max(width,height),w=width*scale,h=height*scale;
  return [(size-w)/2,(size-h)/2,w,h];
 }
 async function downloadSquarePhoto(p,button){
- const panel=button.parentElement,info=panel.querySelector('small'),size=Number(panel.querySelector('select').value);
+ const panel=button.parentElement,info=panel.querySelector('small'),size=panel.querySelector('input').valueAsNumber;
  button.disabled=true;info.textContent='Preparing PNG…';
  try{
    const image=new Image();
