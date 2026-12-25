@@ -159,7 +159,7 @@ function invCards(rows,keys){
 function invProducts(rows){
   return `<div class="inv-products">${rows.map(p=>`<article class="inv-product">${pickBox(p)}${inactiveMark(p)}
     <div class="inv-picture" data-open-item="${esc(p.sku)}">
-      ${hasProductPhoto(p)?`<img referrerpolicy="no-referrer" src="${esc(p.image)}" alt="" loading="lazy" decoding="async">`:''}
+      ${hasProductPhoto(p)?`<img referrerpolicy="no-referrer" src="${esc(p.image)}" width="2000" height="2000" alt="" loading="lazy" decoding="async">`:''}
       <span class="inv-photo-symbol" role="img" aria-label="No product image"></span>
     </div>
     <button type="button" class="item-strip" data-open-item="${esc(p.sku)}" data-sku="${esc(p.sku)}" title="${esc([p.name,p.sku,'Qty '+fmt(p.stock),p.color||'—'].join(' · '))}">
@@ -803,7 +803,8 @@ function itemOverview(p){
  const upload=(slot,title,multi=false)=>`<label class="sp-upload">${title}<input type="file" data-slot="${slot}" accept="image/jpeg,image/png,image/webp" ${multi?'multiple':''}></label>`;
  return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
  <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${(validPhotoLink(url)||(i===0&&linkedPhoto(url)))?`<img referrerpolicy="no-referrer" src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
- ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small></div>
+ ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small>
+ ${hasProductPhoto(p)?`<div class="sp-square-export"><select aria-label="Main image size"><option value="2000">2000 × 2000 px</option><option value="1000">1000 × 1000 px</option></select><button type="button" class="secondary" data-item-action="square">Download PNG</button><small role="status">Main image · White background</small></div>`:''}</div>
  <div class="sp-balance"><h3>Stock on hand <b>${fmt(p.stock)}</b></h3>${data.warehouses.map(w=>`<div>${esc(w.name)} <b>${fmt(warehouseStock(p,w.id))}</b></div>`).join('')}<hr><div>Boxed <b>${fmt(lotTotal(p))}</b></div><div>Loose <b>${fmt(unassigned(p))}</b></div></div></section></div>`;
 }
 function itemActivityTable(p,tab){
@@ -876,6 +877,7 @@ function openStockItem(sku){
    if(removePhoto!==undefined&&confirm('Remove this image from the product?')){
      const i=Number(removePhoto);changePhotos(p=>{if(i<2)p[i?'rearImage':'image']='';else p.otherImages.splice(i-2,1)});return;
    }
+   if(itemAction==='square'){downloadSquarePhoto(product(),b);return}
    if(itemAction==='back'){dialog.classList.add('show-items');search.focus();return}
    if(itemAction==='close')return dialog.close();
    if(['edit','adjust','add'].includes(itemAction)){
@@ -973,3 +975,28 @@ function openSkuAlerts(){
  preview();
 }
 document.addEventListener('click',e=>{if(e.target.closest('#setSkuAlerts'))openSkuAlerts()});
+
+function squarePhotoBounds(width,height,size){
+ if(![1000,2000].includes(size)||!(width>0&&height>0))throw Error('Invalid image dimensions');
+ const scale=size/Math.max(width,height),w=width*scale,h=height*scale;
+ return [(size-w)/2,(size-h)/2,w,h];
+}
+async function downloadSquarePhoto(p,button){
+ const panel=button.parentElement,info=panel.querySelector('small'),size=Number(panel.querySelector('select').value);
+ button.disabled=true;info.textContent='Preparing PNG…';
+ try{
+   const image=new Image();
+   if(linkedPhoto(p.image))image.crossOrigin='anonymous';
+   image.referrerPolicy='no-referrer';image.src=p.image;
+   await image.decode();
+   const bounds=squarePhotoBounds(image.naturalWidth,image.naturalHeight,size);
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);
+   ctx.imageSmoothingQuality='high';ctx.drawImage(image,...bounds);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   if(!blob)throw Error('PNG conversion failed');
+   download(p.sku.replace(/[^a-z0-9_-]/gi,'_')+'-'+size+'x'+size+'.png',blob,'image/png');
+   info.textContent='PNG ready · '+size+' × '+size+' px';
+ }catch{info.textContent='Cannot export this image. For restricted external links, upload the original file first.'}
+ finally{button.disabled=false}
+}

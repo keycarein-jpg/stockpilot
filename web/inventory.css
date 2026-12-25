@@ -107,7 +107,7 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
   border:1px solid #dce4ee;border-radius:12px;min-width:0;overflow:hidden;
   background:var(--surface);box-shadow:0 2px 5px #1e345207
 }
-.inv-picture{position:relative;display:grid;place-items:center;aspect-ratio:1.15;width:100%;background:#f5f7fa}
+.inv-picture{position:relative;display:grid;place-items:center;aspect-ratio:1/1;width:100%;background:#f5f7fa}
 .inv-picture img{position:absolute;inset:0;display:block;min-width:0;min-height:0;width:100%;height:100%;object-fit:contain;background:white}
 .inv-picture img + .inv-photo-symbol{display:none}
 .inv-photo-symbol{width:43px;height:36px;border-width:2px;border-radius:6px;color:#a9b9ce}
@@ -254,7 +254,7 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 .pick-tools .pick-icon{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--control-line);background:var(--surface);color:var(--action-ink)}
 .pick-tools .pick-icon:is(:hover,[aria-pressed=true]){background:var(--action-soft);border-color:var(--action-ink)}
 .inv-work .inv-products{grid-template-columns:repeat(auto-fill,minmax(min(325px,100%),1fr));gap:12px}
-.inv-work .inv-picture{aspect-ratio:1.6}
+.inv-work .inv-picture{aspect-ratio:1/1;max-width:2000px;margin-inline:auto}
 .inv-work .item-strip{display:grid;width:100%;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) auto minmax(0,.9fr);gap:7px;align-items:center;padding:11px 10px;border-radius:0;background:var(--surface);color:var(--ink);font-size:.84rem;text-align:left;white-space:nowrap}
 .item-strip>*{overflow:hidden;text-overflow:ellipsis}
 .item-strip span{font-weight:450;color:var(--muted)}
@@ -375,3 +375,6 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
 #phyBatch input{max-width:100%}
 #phyBatch summary{cursor:pointer;font-weight:600}
 #phyStatus:not(:empty){margin-top:10px;font-weight:600;overflow-wrap:anywhere}
+.sp-square-export{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.sp-square-export select{flex:1;min-width:132px;width:auto}
+.sp-square-export small{flex-basis:100%;overflow-wrap:anywhere}

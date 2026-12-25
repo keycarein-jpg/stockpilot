@@ -244,3 +244,8 @@ assert.equal(run('status({stock:11,stockAlert:10})'),'in');
 assert.equal(run('status({stock:1,stockAlert:0})'),'in');
 assert.equal(run('status({stock:0,stockAlert:0})'),'out');
 assert.equal(run('reorder({stockAlert:null,monthlySales:30,lead:7,safety:5})'),12);
+assert.match(productOnly,/width="2000" height="2000"/);
+assert.deepEqual(Array.from(run('squarePhotoBounds(1600,800,2000)')),[0,500,2000,1000]);
+assert.deepEqual(Array.from(run('squarePhotoBounds(600,1200,1000)')),[250,0,500,1000]);
+assert.deepEqual(Array.from(run('squarePhotoBounds(2000,2000,2000)')),[0,0,2000,2000]);
+assert.throws(()=>run('squarePhotoBounds(600,800,3000)'));
