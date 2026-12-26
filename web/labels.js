@@ -16,7 +16,7 @@ function barcodeStudio(){
  #labelStudio #lbInventory input[type=checkbox]{width:17px;height:17px;flex:none;accent-color:var(--action-ink)}
  #lbInventory label:not(.field){display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}
  #lbChoices{max-height:275px;overflow:auto;border:1px solid var(--line);border-radius:10px}
- #lbChoices .lb-row{display:grid;grid-template-columns:minmax(0,1fr) 70px;align-items:center;gap:8px;padding:9px;border-bottom:1px solid var(--line)}
+ #lbChoices .lb-row{display:grid;grid-template-columns:minmax(0,1fr) 26% 20%;align-items:center;gap:8px;padding:9px;border-bottom:1px solid var(--line)}
  #lbChoices .lb-row:has(:checked){background:var(--action-soft)}
  #lbChoices span{overflow-wrap:anywhere;font-weight:600}
  #lbChoices small{display:block;color:var(--muted);font-weight:400}
@@ -27,17 +27,17 @@ function barcodeStudio(){
  <label class="field">Product name<input id="lbName" placeholder="Product or label title"></label>
  <div class="lr"><label class="field">SKU<input id="lbSku"></label><label class="field">Box Number<input id="lbBox"></label></div>
  <div class="lr"><label class="field">Barcode value<input id="lbCode" placeholder="Defaults to SKU"></label><button class="secondary" id="lbAuto">Generate ID</button></div>
- <div class="lr"><label class="field">Price (₹, optional)<input id="lbPrice" type="number" min="0" step=".01"></label><label class="field">Copies<input id="lbCopies" type="number" min="1" value="1"></label></div></div>
+ <div class="lr"><label class="field">Selling price (₹, optional)<input id="lbPrice" type="number" min="0" step=".01"></label></div><div class="lr"><label class="field">MRP (₹, optional)<input id="lbMrp" inputmode="decimal" placeholder="Leave blank to omit"></label><label class="field">Copies<input id="lbCopies" type="number" min="1" value="1"></label></div></div>
  <div id="lbInventory" hidden>
  <div class="lr"><label class="field">Find products<input id="lbSearch" type="search" placeholder="Product, SKU, barcode, tag or category"></label></div>
  <div class="lr"><label class="field">Copies per selected SKU<input id="lbEach" type="number" min="1" max="1000" value="1"></label><button class="secondary" id="lbApply">Apply copies</button></div>
  <div class="lr"><label><input type="checkbox" id="lbAll"> Select all matching</label><button class="inv-link" id="lbClear">Clear selection</button></div>
- <div id="lbChoices"></div>
+ <small>Selected products · MRP (₹, optional) · Copies</small><div id="lbChoices"></div>
  <div class="lr"><strong id="lbCount" role="status"></strong><label><input type="checkbox" id="lbShowPrice"> Include selling price</label></div>
  <p class="note">Uses saved barcodes, or SKU if blank. Selections stay when you search. Up to 1,000 labels per batch.</p>
  </div>
  <div id="lbMany" hidden><div class="lr"><button id="lbTemplate" class="secondary">Download template</button><button id="lbUpload" class="secondary">Upload sheet</button></div>
- <label class="field">Paste rows with headers<textarea id="lbRows" rows="7" placeholder="Product name,SKU,Barcode,Box Number,Price,Copies"></textarea></label><p class="note">One row per label design. Blank Barcode uses SKU. Format codes as text to keep leading zeros.</p></div>
+ <label class="field">Paste rows with headers<textarea id="lbRows" rows="7" placeholder="Product name,SKU,Barcode,Box Number,Price,Copies,MRP"></textarea></label><p class="note">One row per label design. Blank Barcode uses SKU. Format codes as text to keep leading zeros.</p></div>
  <h2>Print settings</h2><div class="lr"><label class="field">Printer<select id="lbPrinter"><option value="roll">Thermal · roll</option><option value="sheet">Normal · A4</option></select></label>
  <label class="field">Label size (mm)<select id="lbSize">${['38x25','50x25','50x30','60x40','80x50','100x50','100x150','Custom'].map(s=>'<option '+(s==='50x30'?'selected':'')+' value="'+s+'">'+s.replace('x',' × ')+'</option>').join('')}</select></label></div>
  <div class="lr" hidden id="lbCustom"><label class="field">Width (mm)<input id="lbWidth" type="number" value="50"></label><label class="field">Height (mm)<input id="lbHeight" type="number" value="30"></label></div>
@@ -50,7 +50,7 @@ function labelSheet(text){
  if(!keys.some(k=>['sku','barcode','barcodevalue'].includes(k)))throw Error('Include SKU or Barcode headers.');
  return rows.map(row=>{
   const read=(...names)=>String(row[keys.findIndex(k=>names.includes(k))]??'').trim();
-  return {name:read('name','productname'),sku:read('sku'),code:read('barcode','barcodevalue'),box:read('boxnumber','boxno'),price:read('price','mrp'),copies:read('copies','qty','quantity')||'1'};
+  return {name:read('name','productname'),sku:read('sku'),code:read('barcode','barcodevalue'),box:read('boxnumber','boxno'),price:read('price'),mrp:read('mrp','mrpinr'),copies:read('copies','qty','quantity')||'1'};
  });
 }
 function labelPlan(rows,w,h,a4){
@@ -58,6 +58,7 @@ function labelPlan(rows,w,h,a4){
  const cols=a4?Math.floor(202/(w+2)):1,lines=a4?Math.floor(289/(h+2)):1;
  const slots=[];
  rows.forEach((r,i)=>{
+  if(r.mrp && !/^\d{1,10}(?:\.\d{1,2})?$/.test(r.mrp))throw Error('Enter a valid MRP with up to two decimal places on row '+(i+1)+'.');
   r.code=r.code||r.sku;
   const n=Number(r.copies);
   if(!/^[ -~]+$/.test(r.code)||!Number.isInteger(n)||n<1||r.price&&(!Number.isFinite(+r.price)||+r.price<0))throw Error('Check barcode, price and copies on row '+(i+1)+'. Use English letters, digits or symbols.');
@@ -74,8 +75,10 @@ function drawLabel(plan,index){
  const W=c.width=Math.round(plan.w*scale),H=c.height=Math.round(plan.h*scale);
  g.fillStyle='white';g.fillRect(0,0,W,H);g.fillStyle='black';g.textAlign='center';g.textBaseline='middle';
  const text=(s,y,size)=>{g.font='600 '+Math.min(H*size,W*.085)+'px Arial';g.fillText(s,W/2,H*y,W*.93)};
- text(r.name||r.sku,.105,.12);
- text([r.name&&r.sku,r.box&&'Box '+r.box,r.price&&'₹'+r.price].filter(Boolean).join('   ·   '),.255,.094);
+ const hasMrp=!!r.mrp;
+ text(r.name||r.sku,hasMrp?.064:.105,hasMrp?.098:.12);
+ if(hasMrp)text('MRP ₹'+Number(r.mrp).toFixed(2),.272,.1);
+ text([r.name&&r.sku,r.box&&'Box '+r.box,r.price&&'₹'+r.price].filter(Boolean).join('   ·   '),hasMrp?.166:.255,hasMrp?.08:.094);
  const svg=barcodeSVG(r.code),units=Number(svg.match(/viewBox="0 0 (\d+)/)[1]);
  const step=Math.floor((W-2*scale)/units),left=Math.floor((W-step*units)/2);
  for(const [,x,width] of svg.matchAll(/<rect x="(\d+)" y="0" width="(\d+)"/g))g.fillRect(left+x*step,Math.round(H*.34),width*step,Math.floor(H*.45));
@@ -104,14 +107,14 @@ function labelPDF(p){
  const bytes=new Uint8Array(pdf.length);for(let i=0;i<pdf.length;i++)bytes[i]=pdf.charCodeAt(i);
  return bytes;
 }
-function inventoryLabels(products,chosen,showPrice=false){
+function inventoryLabels(products,chosen,showPrice=false,mrps=new Map()){
  if(!chosen.size)throw Error('Select at least one product.');
  const seen=new Set();
  return Array.from(chosen,([i,copies])=>{
   const p=products[i],code=String(p.barcode||'').trim()||p.sku;
   if(seen.has(code))throw Error('Duplicate barcode: '+code+'. Check the selected SKUs.');
   seen.add(code);
-  return {name:p.name,sku:p.sku,code,box:p.boxNumber||'',price:showPrice&&p.salePrice>0?String(p.salePrice):'',copies};
+  return {mrp:mrps.get(i)||"",name:p.name,sku:p.sku,code,box:p.boxNumber||'',price:showPrice&&p.salePrice>0?String(p.salePrice):'',copies};
  });
 }
 function setupLabels(){
@@ -119,7 +122,7 @@ function setupLabels(){
  let plan;
  function reset(){plan=null;el('Actions').hidden=true;el('Status').textContent='';preview.textContent='Generate labels to preview';el('Many').hidden=v('Mode')!=='many';el('One').hidden=v('Mode')!=='one';el('Inventory').hidden=v('Mode')!=='inventory';el('Custom').hidden=v('Size')!=='Custom'}
  root.oninput=reset;
- const products=data.products,chosen=new Map(),choices=el('Choices');
+ const products=data.products,chosen=new Map(),mrps=new Map(),choices=el('Choices');
  let visible=[];
  function countLabels(){
   const total=[...chosen.values()].reduce((n,c)=>n+Number(c),0);
@@ -136,7 +139,7 @@ function setupLabels(){
    const text=[p.name,p.sku,p.barcode,p.category,p.productTag,p.color,p.boxNumber,p.brand].join(' ').toLowerCase();
    if(!terms.every(t=>text.includes(t)))return '';
    visible.push(i);
-   return '<div class="lb-row"><label><input type="checkbox" data-choose="'+i+'" '+(chosen.has(i)?'checked':'')+'><span>'+esc(p.name)+'<small>'+esc([p.sku,p.color,p.barcode||'Use SKU','Stock '+p.stock].filter(Boolean).join(' · '))+'</small></span></label><input type="number" min="1" max="1000" data-copies="'+i+'" aria-label="Copies for '+esc(p.sku)+'" value="'+esc(chosen.get(i)??'1')+'" '+(chosen.has(i)?'':'disabled')+'></div>';
+   return '<div class="lb-row"><label><input type="checkbox" data-choose="'+i+'" '+(chosen.has(i)?'checked':'')+'><span>'+esc(p.name)+'<small>'+esc([p.sku,p.color,p.barcode||'Use SKU','Stock '+p.stock].filter(Boolean).join(' · '))+'</small></span></label><input inputmode="decimal" placeholder="MRP ₹" aria-label="MRP for '+esc(p.sku)+'" data-mrp="'+i+'" value="'+esc(mrps.get(i)||'')+'" '+(chosen.has(i)?'':'disabled')+'><input type="number" min="1" max="1000" data-copies="'+i+'" aria-label="Copies for '+esc(p.sku)+'" value="'+esc(chosen.get(i)??'1')+'" '+(chosen.has(i)?'':'disabled')+'></div>';
   }).join('')||'<p>No matching products.</p>';
   countLabels();
  }
@@ -146,7 +149,7 @@ function setupLabels(){
   for(const i of visible)if(el('All').checked){if(!chosen.has(i))chosen.set(i,'1')}else chosen.delete(i);
   showChoices();reset();
  };
- el('Clear').onclick=()=>{chosen.clear();showChoices();reset()};
+ el('Clear').onclick=()=>{chosen.clear();mrps.clear();showChoices();reset()};
  el('Apply').onclick=()=>{
   if(!chosen.size)return toast('Select products first.');
   if(!el('Each').checkValidity()||!v('Each'))return toast('Choose 1 to 1,000 copies.');
@@ -154,10 +157,12 @@ function setupLabels(){
   showChoices();reset();
  };
  choices.oninput=e=>{
-  const {choose,copies}=e.target.dataset;
+  const {choose,copies,mrp}=e.target.dataset;
+  if(mrp!==undefined)mrps.set(+mrp,e.target.value.trim());
   if(choose!==undefined){
    const input=e.target.closest('.lb-row').querySelector('[data-copies]');
    input.disabled=!e.target.checked;
+   e.target.closest('.lb-row').querySelector('[data-mrp]').disabled=input.disabled;
    if(e.target.checked)chosen.set(+choose,input.value);else chosen.delete(+choose);
   }else if(copies!==undefined&&chosen.has(+copies))chosen.set(+copies,e.target.value);
   countLabels();
@@ -165,11 +170,11 @@ function setupLabels(){
 
  el('Product').onchange=()=>{
   const p=v('Product')?data.products[+v('Product')]:null;
-  for(const [id,value] of Object.entries({Name:p?.name,Sku:p?.sku,Box:p?.boxNumber,Code:p?.barcode,Price:p?.salePrice}))el(id).value=value??'';
+  for(const [id,value] of Object.entries({Name:p?.name,Sku:p?.sku,Box:p?.boxNumber,Code:p?.barcode,Price:p?.salePrice,Mrp:''}))el(id).value=value??'';
   reset();
  };
  el('Auto').onclick=()=>{el('Code').value=newWarehouseCode('LB',new Set(barcodeEntries().map(b=>b.code)));reset()};
- el('Template').onclick=()=>downloadWorkbook(accountFile('barcode-labels.xlsx'),{Labels:[['Product name','SKU','Barcode','Box Number','Price','Copies']]});
+ el('Template').onclick=()=>downloadWorkbook(accountFile('barcode-labels.xlsx'),{Labels:[['Product name','SKU','Barcode','Box Number','Price','Copies','MRP']]});
  el('Upload').onclick=()=>{
   const picker=document.createElement('input');picker.type='file';picker.accept='.csv,.xlsx,.txt';
   picker.onchange=async()=>{try{const raw=await uploadRows(picker.files[0]);if(root.isConnected){el('Rows').value=raw;reset();el('Build').click()}}catch(e){toast(e.message)}};picker.click();
@@ -178,7 +183,7 @@ function setupLabels(){
  el('Build').onclick=()=>{
   reset();
   try{
-   const rows=v('Mode')==='one'?[{name:v('Name'),sku:v('Sku'),code:v('Code'),box:v('Box'),price:v('Price'),copies:v('Copies')}]:v('Mode')==='inventory'?inventoryLabels(products,chosen,el('ShowPrice').checked):labelSheet(el('Rows').value);
+   const rows=v('Mode')==='one'?[{name:v('Name'),sku:v('Sku'),code:v('Code'),box:v('Box'),mrp:v('Mrp'),price:v('Price'),copies:v('Copies')}]:v('Mode')==='inventory'?inventoryLabels(products,chosen,el('ShowPrice').checked,mrps):labelSheet(el('Rows').value);
    const [w,h]=v('Size')==='Custom'?[+v('Width'),+v('Height')]:v('Size').split('x').map(Number);
    plan=labelPlan(rows,w,h,v('Printer')==='sheet');
    el('Status').textContent=plan.slots.length+' labels · '+w+' × '+h+' mm · '+Math.ceil(plan.slots.length/plan.per)+' page(s) · '+plan.per+' per page';

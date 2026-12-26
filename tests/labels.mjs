@@ -28,3 +28,21 @@ assert.equal(context.labelPlan(labels,50,30,true).slots.length,5);
 assert.throws(()=>context.inventoryLabels(products,new Map()),/Select/);
 assert.throws(()=>context.inventoryLabels(products,new Map([[0,1],[2,1]])),/Duplicate/);
 assert.equal(JSON.stringify(products),before);
+const priced=context.inventoryLabels(products,selection,false,new Map([[0,'999']]));
+assert.equal(priced[0].mrp,'999');
+assert.equal(priced[1].mrp,'');
+assert.equal(JSON.stringify(products),before);
+const sheet=context.labelSheet('SKU,MRP,Price\nABC,999.50,800');
+assert.equal(sheet[0].price,'800');
+assert.throws(()=>context.labelPlan([{...sheet[0],mrp:'-5'}],50,30,true),/MRP/);
+const lines=[];
+context.document={createElement:()=>({getContext:()=>({fillRect(){},fillText(t){lines.push(t)}})})};
+context.barcodeSVG=()=>'<svg viewBox="0 0 100 50">';
+for(const a4 of [true,false]){
+ lines.length=0;
+ context.drawLabel(context.labelPlan(sheet,50,30,a4),0);
+ assert.ok(lines.includes('MRP ₹999.50'));
+ lines.length=0;
+ context.drawLabel(context.labelPlan(priced,50,30,a4),1);
+ assert.ok(!lines.some(t=>t.includes('MRP')));
+}
