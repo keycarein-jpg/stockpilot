@@ -13,8 +13,8 @@ function storeWorkspace(next){
   if(!cloud.ready)throw Error('Please wait while your account loads.');
   const encoded=JSON.stringify(next);
   try{
-    localStorage.setItem(key,encoded);
-    cloud.cached=true;
+    if(!cloud.localSession)localStorage.setItem(key,encoded);
+    cloud.cached=!cloud.localSession;
   }catch{
     // Shared browser quota may be full even though this company can still save online.
     cloud.cached=false;
@@ -43,7 +43,7 @@ async function writePending(){
           body:JSON.stringify({account:selectedAccount,revision:cloud.revision,data:snapshot})
         });
         const j=await r.json();
-        if(r.status===403){location.reload();return}
+        if(r.status===401||r.status===403){location.reload();return}
         if(r.status===409){
           cloud.blocked=true;
           cloud.pending??=snapshot;
@@ -84,6 +84,7 @@ async function initializeCloud(){
   let response;
   try{
     response=await fetch('/api/workspace'+accountQuery,{cache:'no-store'});
+    if(response.status===401&&lock)return showLogin(lock);
     if(response.status===403&&lock){
       const info=await response.json();
       if(info.first){location.replace(accountURL(info.first));return}
@@ -91,18 +92,21 @@ async function initializeCloud(){
     }
     if(!response.ok)throw Error('Cloud inaccessible');
     const result=await response.json();
+    cloud.permissions=result.permissions||[];
+    cloud.localSession=result.localSession;
+    if(cloud.localSession)sessionControls();
     cloud.role=result.role||'owner';
     document.documentElement.dataset.role=cloud.role;
     activateAccount(result);
     cloud.revision=result.revision;
-    const cached=cloud.role==='owner'?cachedWorkspace():null;
+    const cached=!cloud.localSession&&cloud.role==='owner'?cachedWorkspace():null;
     if(result.data){
       const loaded=loadRecords(result.data);
       try{
         if(cached&&JSON.stringify(cached)!==JSON.stringify(loaded)){
           localStorage.setItem(scopedKey('stockpilot-precloud-backup'),JSON.stringify(cached));
         }
-        localStorage.setItem(key,JSON.stringify(loaded));
+        if(!cloud.localSession)localStorage.setItem(key,JSON.stringify(loaded));
       }catch{cloud.cached=false;toast('Browser storage is full. Changes will save to the cloud only.')}
       data=loaded;
     }else if(cached){

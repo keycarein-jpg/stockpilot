@@ -1,3 +1,68 @@
+const cookieName='__Host-stockpilot', rights=['salePrice','costPrice','barcode','category','boxNumber','images'];
+const tokenOf=req=>(req.headers.get('Cookie')||'').split(/;\s*/).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+const sessionReply=(token,seconds)=>{
+ const r=json({ok:true});
+ r.headers.set('Set-Cookie',cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds);
+ return r;
+};
+async function sessionActor(req,db){
+ const token=tokenOf(req);
+ if(!token)return null;
+ return (await db.prepare('SELECT s.identity FROM sp_session s JOIN sp_login l ON l.identity=s.identity WHERE s.token=? AND s.expires>?').bind(await inviteHash(token),Date.now()).first())?.identity;
+}
+async function verifier(password,salt){
+ const enc=new TextEncoder();
+ const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+ const bytes=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:600000},key,256);
+ return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+function same(a,b){
+ if(a.length!==b.length)return false;
+ let diff=0;
+ for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+ return diff===0;
+}
+async function authApi(req,env,path,owner){
+ const db=env.DB,now=Date.now();
+ if(req.method!=='POST')return json({error:'POST required'},405);
+ if(path==='/api/auth/logout'){
+  await db.prepare('DELETE FROM sp_session WHERE token=?').bind(await inviteHash(tokenOf(req)||'')).run();
+  return sessionReply('',0);
+ }
+ if(!['/api/auth/login','/api/auth/signup'].includes(path))return json({error:'Unknown action'},404);
+ const body=await req.json().catch(()=>null);
+ const email=typeof body?.email==='string'?body.email.trim().toLowerCase():'';
+ const password=body?.password,code=typeof body?.code==='string'?body.code.trim():'';
+ if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254||typeof password!=='string'||password.length>128||code.length>256)return json({error:'Check email and password.'},400);
+ await db.prepare('DELETE FROM sp_attempt WHERE until_ms<=?').bind(now).run();
+ for(const [scope,max] of [['ip:'+ (req.headers.get('CF-Connecting-IP')||'shared'),100],['email:'+email,10]]){
+  const hit=await db.prepare('INSERT INTO sp_attempt VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits').bind(await inviteHash(scope),now+900000).first();
+  if(hit.hits>max)return json({error:'Too many attempts. Try again in 15 minutes.'},429);
+ }
+ let actor;
+ if(path.endsWith('/signup')){
+  if(password.trim().length<15)return json({error:'Choose a password of at least 15 characters.'},400);
+  const admin=env.STOCK_SETUP_CODE?.length>=32 && same(await inviteHash(code),await inviteHash(env.STOCK_SETUP_CODE)) && email===env.STOCK_ADMIN_EMAIL?.trim().toLowerCase();
+  const hash=await inviteHash(code);
+  const invalid=()=>json({error:'Check your invitation, email or existing account.'},403);
+  if(!admin&&!(await db.prepare('SELECT id FROM stockpilot_members WHERE invitation=? AND email=? AND identity IS NULL AND expires>?').bind(hash,email,now).first()))return invalid();
+  actor=admin?owner:'employee:'+crypto.randomUUID();
+  const salt=crypto.randomUUID(),values=[actor,email,salt,await verifier(password,salt)];
+  const added=admin?await db.prepare('INSERT OR IGNORE INTO sp_login VALUES(?,?,?,?,NULL)').bind(...values).run():
+   await db.prepare('INSERT OR IGNORE INTO sp_login SELECT ?,?,?,?,id FROM stockpilot_members WHERE invitation=? AND email=? AND identity IS NULL AND expires>?').bind(...values,hash,email,Date.now()).run();
+  if(!added.meta.changes)return invalid();
+ }else{
+  const row=await db.prepare('SELECT * FROM sp_login WHERE email=?').bind(email).first();
+  const value=await verifier(password,row?.salt||crypto.randomUUID());
+  if(!row||!same(value,row.verifier))return json({error:'Incorrect email or password.'},401);
+  actor=row.identity;
+ }
+ const token=crypto.randomUUID()+crypto.randomUUID();
+ await db.prepare('DELETE FROM sp_session WHERE expires<=?').bind(now).run();
+ await db.prepare('INSERT INTO sp_session VALUES(?,?,?)').bind(await inviteHash(token),actor,now+28800000).run();
+ await db.prepare('DELETE FROM sp_attempt WHERE bucket=?').bind(await inviteHash('email:'+email)).run();
+ return sessionReply(token,28800);
+}
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const LIMIT=1600000,IMAGE_LIMIT=5*1024*1024;
 function validWorkspace(x){
@@ -140,8 +205,8 @@ async function teamApi(request,db,actor,owner){
  const method=request.method;
  if(method==='GET'){
    if(actor!==owner)return json({error:'Owner access required'},403);
-   const list=await db.prepare('SELECT id,name,email,role,companies,expires,identity IS NOT NULL AS active FROM stockpilot_members ORDER BY name').bind().all();
-   return json({members:list.results.map(m=>({...m,companies:JSON.parse(m.companies)}))});
+   const list=await db.prepare('SELECT id,name,email,role,companies,permissions,expires,identity IS NOT NULL AS active FROM stockpilot_members ORDER BY name').bind().all();
+   return json({members:list.results.map(m=>({...m,permissions:JSON.parse(m.permissions),companies:JSON.parse(m.companies)}))});
  }
  const v=await request.json().catch(()=>null);
  if(!v)return json({error:'Invalid details'},400);
@@ -158,29 +223,37 @@ async function teamApi(request,db,actor,owner){
  if(!['POST','PUT'].includes(method))return json({error:'Method not allowed'},405);
  const available=await accountList(db,owner);
  if(!['manager','viewer'].includes(v.role)||!Array.isArray(v.companies)||!v.companies.length||!v.companies.every(id=>available.some(a=>a.id===id)))return json({error:'Choose a role and at least one company.'},400);
+ const selected=v.permissions??(v.role==='manager'?['images']:[]);
+ if(!Array.isArray(selected)||!selected.every(k=>rights.includes(k)))return json({error:'Invalid permissions'},400);
+ const permissions=JSON.stringify([...new Set(selected)]);
  const companies=JSON.stringify([...new Set(v.companies)]);
  if(method==='PUT'){
-   const result=await db.prepare('UPDATE stockpilot_members SET role=?,companies=? WHERE id=?').bind(v.role,companies,v.id).run();
+   const result=await db.prepare('UPDATE stockpilot_members SET role=?,companies=?,permissions=? WHERE id=?').bind(v.role,companies,permissions,v.id).run();
    return result.meta.changes?json({ok:true}):json({error:'User not found'},404);
  }
  const name=String(v.name||'').trim(),email=String(v.email||'').toLowerCase().trim();
  if(!name||name.length>80||email.length>254||!/^\S+@\S+\.\S+$/.test(email))return json({error:'Enter a name and email.'},400);
  const code=crypto.randomUUID();
- const result=await db.prepare('INSERT OR IGNORE INTO stockpilot_members(id,name,email,role,companies,invitation,expires) VALUES (?,?,?,?,?,?,?)').bind(crypto.randomUUID(),name,email,v.role,companies,await inviteHash(code),Date.now()+86400000).run();
+ const result=await db.prepare('INSERT OR IGNORE INTO stockpilot_members(id,name,email,role,companies,permissions,invitation,expires) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),name,email,v.role,companies,permissions,await inviteHash(code),Date.now()+86400000).run();
  return result.meta.changes?json({code}):json({error:'Email already listed. Edit or remove the existing user.'},409);
 }
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
  if(!path.startsWith('/api/')){let file=path==='/'?'/index.html':path,asset=ASSETS[file];if(!asset)return new Response('Not found',{status:404});return new Response(asset.type==='image/png'?Uint8Array.from(atob(asset.body),c=>c.charCodeAt(0)):asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}})}
- const actor=request.headers.get('oai-authenticated-user-id');if(!actor)return json({error:'Sign in to access the inventory workspace.'},401);
  if(!['GET','HEAD'].includes(request.method)){let origin=request.headers.get('Origin');if(origin&&origin!==url.origin)return json({error:'Invalid origin'},403);if(request.headers.get('X-StockPilot')!=='1')return json({error:'Invalid request'},403)}
 
  try{
    const user=env.STOCK_OWNER||(await env.DB.prepare('SELECT identity FROM stockpilot_owner WHERE slot=1').bind().first())?.identity;
+   if(path.startsWith('/api/auth/'))return user?await authApi(request,env,path,user):json({error:'Administrator setup required.'},503);
+   const actor=tokenOf(request)?await sessionActor(request,env.DB):(env.STOCK_TRUST_PLATFORM==='true'&&request.headers.get('oai-authenticated-user-id'));
+   if(!actor)return json({error:'Sign in required'},401);
    if(!user)return json({error:'Owner configuration required'},403);
+   if(path==='/api/team'&&actor!==user&&tokenOf(request))return json({error:'Admin only'},403);
    if(path==='/api/team')return await teamApi(request,env.DB,actor,user);
-   const member=actor===user?null:await env.DB.prepare('SELECT role,companies,name,id FROM stockpilot_members WHERE identity=?').bind(actor).first();
+   const member=actor===user?null:await env.DB.prepare('SELECT role,companies,permissions,name,id FROM stockpilot_members WHERE identity=?').bind(actor).first();
    if(actor!==user&&!member)return json({join:true,error:'Invitation required'},403);
+   const permissions=member?JSON.parse(member.permissions):rights;
+   if(member&&path==='/api/images'&&request.method==='POST'&&!permissions.includes('images'))return json({error:'Image upload is disabled'},403);
    const role=member?.role||'owner';
    const allowed=member?JSON.parse(member.companies):null;
    const visible=async()=> (await accountList(env.DB,user)).filter(a=>!allowed||allowed.includes(a.id));
@@ -215,8 +288,8 @@ export default {async fetch(request,env){
      if (!accounts.some(a=>a.id===id)) return json({error:'Account not found'},404);
      const row=await env.DB.prepare('SELECT revision,payload,updated_at FROM inventory_workspace WHERE id=?').bind(key).first();
      let data=row?JSON.parse(row.payload):null;
-     if(data&&role==='viewer')data={demo:false,moves:[],products:data.products.map(({sku,name,brand,color,stock,image,productTag})=>({sku,name,brand:brand||'',color,stock,image,productTag}))};
-     return json({account:id,accounts,role,cacheScope:encodeURIComponent(actor),revision:row?.revision||0,
+     if(data&&role==='viewer')data={demo:false,moves:[],products:data.products.map(({sku,name,brand,color,stock,image,productTag,...extra})=>({sku,name,brand:brand||'',color,stock,image,productTag,...Object.fromEntries(rights.filter(k=>k!=='images'&&permissions.includes(k)).map(k=>[k,extra[k]]))}))};
+     return json({account:id,accounts,role,permissions,localSession:!!tokenOf(request),cacheScope:encodeURIComponent(actor),revision:row?.revision||0,
        data,updatedAt:row?.updated_at||null});
    }
    if (!defaults.some(a=>a.id===id) && !await env.DB.prepare(
