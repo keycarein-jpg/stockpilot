@@ -389,3 +389,15 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
  .item-strip b{grid-column:2;grid-row:1}
  .item-strip span:last-child{max-width:75px;text-align:right}
 }
+.inv-checks:has(.col-choice){display:block}
+.col-choice{display:flex;align-items:center;gap:6px;cursor:grab}
+.col-choice label{flex:1}
+.col-choice>span{color:var(--muted)}
+.col-choice button{padding:5px 8px;font-size:17px}
+#dlg:has(#quickGrid){width:min(96vw,1250px);max-width:96vw}
+#quickGrid{max-height:56vh}
+#quickGrid td{padding:2px}
+#quickGrid input{min-width:126px;border:1px solid transparent;border-radius:4px;padding:8px}
+#quickGrid input:focus{border-color:var(--action-ink)}
+#quickGrid td:nth-child(2) input{min-width:215px}
+#quickGrid tbody th{position:sticky;left:0;background:var(--surface);z-index:1}

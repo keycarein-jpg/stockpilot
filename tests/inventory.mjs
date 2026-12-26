@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const stub = { addEventListener() {}, querySelectorAll: () => [] };
-const context = vm.createContext({
+const context = vm.createContext({crypto,
   document: { ...stub, documentElement:{dataset:{},style:{setProperty(){}}}, querySelector: () => ({ ...stub, setAttribute(){} }) }, window: stub, URLSearchParams,location:{search:''},
   localStorage: { getItem: () => null, setItem: () => assert.fail('Unexpected storage write') }
 });
 const run = code => vm.runInContext(code, context);
-for (const file of ['features', 'accounts', 'cloud', 'business', 'bulk', 'inventory', 'appearance', 'app']) {
+for (const file of ['features', 'accounts', 'cloud', 'business', 'bulk', 'inventory', 'appearance', 'operations', 'app']) {
   vm.runInContext(readFileSync('web/' + file + '.js', 'utf8'), context, { filename: file + '.js' });
   if (file === 'cloud') run('initializeCloud = () => {}');
 }
@@ -256,3 +256,20 @@ assert.equal(run("productCardWidth('350px')"),325);
 assert.deepEqual(Array.from(run('squarePhotoBounds(500,250,1200)')),[0,300,1200,600]);
 assert.throws(()=>run('squarePhotoBounds(500,250,0)'));
 assert.throws(()=>run('squarePhotoBounds(500,250,2001)'));
+run("localStorage.getItem=()=>JSON.stringify({version:5,columns:['stock','name','color','stock','bad']})");
+assert.equal(run("readInventoryPrefs().columns.join(',')"),'stock,name,color');
+assert.ok(run("table([],['stock','name']).indexOf('Available')<table([],['stock','name']).indexOf('Product / SKU')"));
+run("const samplePanel={style:{setProperty(k,v){this[k]=v}},classList:{toggle(k,v){this[k]=v}}};paintStockPanel(samplePanel,'#ffffff')");
+assert.equal(run("samplePanel.style['--stock-fg']"),'#101828');
+run("paintStockPanel(samplePanel,'#112233')");
+assert.equal(run("samplePanel.style['--stock-bg']"),'#112233');
+assert.equal(run("samplePanel.style['--stock-fg']"),'#FFFFFF');
+run("paintStockPanel(samplePanel,'')");
+assert.equal(run("samplePanel.classList['stock-tinted']"),false);
+assert.equal(run("stockPanelColor('red; background:black')"),'');
+context.plotProducts=[{sku:'A',category:'Cases',stock:8,stockAlert:2},{sku:'B',category:'Cases',stock:2,stockAlert:3},{sku:'C',stock:0}];
+assert.match(run('overviewChart(plotProducts)'),/33%/);
+assert.match(run("overviewChart(plotProducts,{chartData:'category',chartStyle:'bar'})"),/Cases<\/span><b>10 units/);
+assert.doesNotMatch(run("overviewChart(plotProducts,{chartData:'sku',chartStyle:'pie',chartCategory:'Cases'})"),/>C<\/span>|Healthy/);
+assert.doesNotMatch(run("overviewChart([],{chartData:'category'})"),/NaN|Infinity/);
+assert.match(run("chartChoices({chartStyle:'bar'})"),/value="bar" selected/);

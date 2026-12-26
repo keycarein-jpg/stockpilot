@@ -1,0 +1,18 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+const context={};
+const read=f=>readFileSync('web/'+f+'.js','utf8');
+runInNewContext(read('app').split('\n').find(l=>l.startsWith('function parseCSV'))+'\nconst norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,"");\n'+read('labels'),context);
+const rows=context.labelSheet('SKU,Barcode,Box Number,Copies\nABC,0012345,01,27\nDEF,,,1');
+const plan=context.labelPlan(rows,50,30,true);
+assert.equal(plan.rows[0].code,'0012345');
+assert.equal(plan.rows[0].box,'01');
+assert.equal(plan.rows[1].code,'DEF');
+assert.equal(plan.slots.length,28);
+assert.equal(plan.per,27);
+assert.equal(context.labelPlan(rows,50,30,false).per,1);
+assert.throws(()=>context.labelPlan(rows,10,10,false));
+assert.throws(()=>context.labelPlan([{code:'A',copies:-1}],50,30,true));
+assert.throws(()=>context.labelPlan([{code:'X'.repeat(80),copies:1}],50,30,true));
+console.log('Label import, copies, sizes and validation passed');

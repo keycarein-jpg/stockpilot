@@ -154,5 +154,5 @@ function mainPhotoURL(value,sku){
  return raw;
 }
 function photoTemplate(products){
- return [['SKU','Main Image URL'],...products.map(p=>[p.sku,linkedPhoto(p.image)?p.image:''])];
+ return [['SKU','Main Image URL','Box Number'],...products.map(p=>[p.sku,linkedPhoto(p.image)?p.image:'',boxNumbers(p)])];
 }

@@ -52,6 +52,9 @@ async function writePending(){
           return;
         }
         if(!r.ok)throw Error(j.error||'Cloud save failed');
+        if(j.queued){cloud.blocked=true;cloud.writing=false;
+          if(cloud.pending){cloudStatus('First change pending approval · later edits unsynced');alert('First change submitted. Download a backup of subsequent unsaved edits before reloading.');return}
+          alert('Submitted for owner approval. Stock has not changed. Wait for review before submitting another change.');location.reload();return}
         cloud.revision=j.revision;
         cloudStatus(cloud.cached?'Cloud saved':'Cloud saved • no local copy');
       }catch(e){
@@ -110,6 +113,7 @@ async function initializeCloud(){
     Object.assign(invPrefs,readInventoryPrefs());
     if(typeof pageSize==="function")inventoryLimit=pageSize();
     cloud.ready=true;
+    if(cloud.role==='owner')fetch('/api/monitor',{method:'POST',headers:cloudHeaders()}).then(r=>{if(!r.ok)throw Error()}).catch(()=>toast('Background stock report needs a refresh.'));
     cloudStatus('Cloud connected');
     render();
     if(!result.data && cached && (!data.demo||data.products.some(p=>!p.asin?.startsWith('DEMO-')))){

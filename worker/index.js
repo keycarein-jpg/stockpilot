@@ -55,7 +55,54 @@ async function createAccount(request, db, user) {
 function workspaceId(user,id) {
   return id==='shared' ? 'shared' : 'brand:'+encodeURIComponent(user)+':'+id;
 }
-async function saveWorkspace(request,db,user,account) {
+function opsSummary(before,after){
+ const old=new Map((before?.products||[]).map(p=>[p.sku,p])),changes=[];
+ for(const p of after.products){
+  const prev=old.get(p.sku);old.delete(p.sku);
+  if(!prev)changes.push(p.sku+' new ('+p.stock+')');
+  else if(prev.stock!==p.stock)changes.push(p.sku+' '+prev.stock+' → '+p.stock);
+  else if(JSON.stringify(prev)!==JSON.stringify(p))changes.push(p.sku+' edited');
+ }
+ for(const k of old.keys())changes.push(k+' removed');
+ for(const k of ['orders','contacts','warehouses','expenses','transfers','appearance','holds','bins']){
+  if(JSON.stringify(before?.[k])!==JSON.stringify(after[k]))changes.push(k);
+ }
+ return changes.slice(0,12).join(', ')+(changes.length>12?' + '+(changes.length-12)+' more':'')||'Workspace saved';
+}
+async function operationsApi(req,db,user,id){
+ const key=workspaceId(user,id);
+ const policy=await db.prepare('SELECT enabled FROM ops_policy WHERE workspace=?').bind(key).first();
+ if(req.method==='GET'){
+  const history=(await db.prepare('SELECT rev,stamp,actor,note,previous IS NOT NULL AS available FROM ops_history WHERE workspace=? ORDER BY rev DESC LIMIT 100').bind(key).all()).results;
+  const queue=(await db.prepare('SELECT id,base,stamp,actor,note FROM ops_queue WHERE workspace=? ORDER BY stamp DESC').bind(key).all()).results;
+  return json({history,queue,enabled:!!policy?.enabled});
+ }
+ if(req.method!=='POST')return json({error:'Invalid method'},405);
+ const {action,target,revision}=await req.json();
+ if(action==='policy'){
+  await db.prepare('INSERT OR REPLACE INTO ops_policy VALUES(?,?)').bind(key,target===true?1:0).run();
+  return json({ok:true});
+ }
+ if(action==='reject'){
+  await db.prepare('DELETE FROM ops_queue WHERE workspace=? AND id=?').bind(key,target).run();
+  return json({ok:true});
+ }
+ let payload,verb;
+ if(action==='approve'){
+  const row=await db.prepare('SELECT * FROM ops_queue WHERE workspace=? AND id=? AND base=?').bind(key,target,revision).first();
+  if(!row)return json({error:'Request expired. Refresh the page.'},409);
+  const member=await db.prepare('SELECT role,companies FROM stockpilot_members WHERE identity=?').bind(row.identity).first();
+  if(member?.role!=='manager'||!JSON.parse(member.companies).includes(id))return json({error:'Manager access changed.'},403);
+  payload=row.payload;verb='Approved '+row.actor;
+ }else if(action==='restore'||action==='undo'){
+  const row=await db.prepare('SELECT previous,note FROM ops_history WHERE workspace=? AND rev=?').bind(key,target).first();
+  if(!row?.previous||(action==='undo'&&(target!==revision||!row.note.startsWith('Bulk'))))return json({error:'Backup unavailable or a later edit exists.'},409);
+  payload=row.previous;verb='Restored revision '+(target-1);
+ }else return json({error:'Unknown operation'},400);
+ return saveWorkspace({text:async()=>JSON.stringify({account:id,revision,data:JSON.parse(payload)})},db,user,id,user,null,verb);
+}
+
+async function saveWorkspace(request,db,user,account,actor,member,operation) {
   const text = await request.text();
   if (new TextEncoder().encode(text).length>LIMIT) {
     return json({error:'Workspace record limit reached. Export a backup before continuing.'},413);
@@ -67,9 +114,21 @@ async function saveWorkspace(request,db,user,account) {
     return json({error:'Invalid workspace or records'},400);
   }
   const key=workspaceId(user,id),payload=JSON.stringify(data),now=new Date().toISOString();
+  const previous=await db.prepare('SELECT payload,revision FROM inventory_workspace WHERE id=?').bind(key).first();
+  if((previous?.revision||0)!==revision)return json({error:'Workspace changed. Reload first.',conflict:true},409);
+  const prev=previous?JSON.parse(previous.payload):null;
+  const editor=member?member.name+' ('+member.id.slice(0,8)+')':'Owner';
+  const bulk=data.lastUpload?.id&&data.lastUpload.id!==prev?.lastUpload?.id;
+  const note=(operation||(bulk?'Bulk upload':'Save'))+' · '+opsSummary(prev,data);
+  const protect=member&&(await db.prepare('SELECT enabled FROM ops_policy WHERE workspace=?').bind(key).first())?.enabled;
+  if(protect){
+   const queued=await db.prepare('INSERT INTO ops_queue SELECT ?,?,?,?,?,?,?,? WHERE coalesce((SELECT revision FROM inventory_workspace WHERE id=?),0)=?').bind(crypto.randomUUID(),key,revision,editor,actor,now,note,payload,key,revision).run();
+   if(!queued.meta.changes)return json({error:'Request outdated',conflict:true},409);
+   return json({queued:true,revision});
+  }
   const result = revision===0
-    ? await db.prepare('INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by) VALUES (?,1,?,?,?)').bind(key,payload,now,user).run()
-    : await db.prepare('UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=? WHERE id=? AND revision=?').bind(payload,now,user,key,revision).run();
+    ? await db.prepare('INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by,editor,action_note) VALUES (?,1,?,?,?,?,?)').bind(key,payload,now,user,editor,note).run()
+    : await db.prepare('UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=?,editor=?,action_note=? WHERE id=? AND revision=?').bind(payload,now,user,editor,note,key,revision).run();
   if(!result.meta.changes) return json({error:'Another browser updated stock. Download your local backup before reloading cloud data.',conflict:true},409);
   return json({revision:revision+1,updatedAt:now});
 }
@@ -112,7 +171,7 @@ async function teamApi(request,db,actor,owner){
 }
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
- if(!path.startsWith('/api/')){let file=path==='/'?'/index.html':path,asset=ASSETS[file];if(!asset)return new Response('Not found',{status:404});return new Response(asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}})}
+ if(!path.startsWith('/api/')){let file=path==='/'?'/index.html':path,asset=ASSETS[file];if(!asset)return new Response('Not found',{status:404});return new Response(asset.type==='image/png'?Uint8Array.from(atob(asset.body),c=>c.charCodeAt(0)):asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}})}
  const actor=request.headers.get('oai-authenticated-user-id');if(!actor)return json({error:'Sign in to access the inventory workspace.'},401);
  if(!['GET','HEAD'].includes(request.method)){let origin=request.headers.get('Origin');if(origin&&origin!==url.origin)return json({error:'Invalid origin'},403);if(request.headers.get('X-StockPilot')!=='1')return json({error:'Invalid request'},403)}
 
@@ -120,12 +179,17 @@ export default {async fetch(request,env){
    const user=env.STOCK_OWNER||(await env.DB.prepare('SELECT identity FROM stockpilot_owner WHERE slot=1').bind().first())?.identity;
    if(!user)return json({error:'Owner configuration required'},403);
    if(path==='/api/team')return await teamApi(request,env.DB,actor,user);
-   const member=actor===user?null:await env.DB.prepare('SELECT role,companies FROM stockpilot_members WHERE identity=?').bind(actor).first();
+   const member=actor===user?null:await env.DB.prepare('SELECT role,companies,name,id FROM stockpilot_members WHERE identity=?').bind(actor).first();
    if(actor!==user&&!member)return json({join:true,error:'Invitation required'},403);
    const role=member?.role||'owner';
    const allowed=member?JSON.parse(member.companies):null;
    const visible=async()=> (await accountList(env.DB,user)).filter(a=>!allowed||allowed.includes(a.id));
    if(member&&(path==='/api/weekly'||(path==='/api/accounts'&&request.method!=='GET')||(role==='viewer'&&request.method!=='GET')))return json({error:'Access denied'},403);
+   if(path==='/api/monitor'&&request.method==='POST'){
+     if(member)return json({error:'Owner only'},403);
+     await env.DB.prepare('INSERT OR REPLACE INTO monitor_rows SELECT s.* FROM monitor_source s WHERE NOT EXISTS(SELECT 1 FROM monitor_rows r WHERE r.workspace=s.workspace AND r.revision=s.revision AND r.sku=s.sku)').bind().run();
+     return json({ready:true});
+   }
    if (path==='/api/accounts') {
      if (request.method==='POST') return await createAccount(request,env.DB,user);
      if (request.method==='GET') return json({accounts:await visible()});
@@ -158,7 +222,8 @@ export default {async fetch(request,env){
    if (!defaults.some(a=>a.id===id) && !await env.DB.prepare(
      'SELECT id FROM inventory_accounts WHERE owner_id=? AND id=?'
    ).bind(user,id).first()) return json({error:'Account not found'},404);
-   if (path==='/api/workspace' && request.method==='PUT') return await saveWorkspace(request,env.DB,user,id);
+   if(path==='/api/operations')return member?json({error:'Owner only'},403):await operationsApi(request,env.DB,user,id);
+   if (path==='/api/workspace' && request.method==='PUT') return await saveWorkspace(request,env.DB,user,id,actor,member);
    const prefix=id==='shared'?'products/':'products/'+key+'/';
    const suffix=id==='shared'?'':'?account='+encodeURIComponent(id);
  if(path==='/api/images'&&request.method==='POST'){let type=request.headers.get('Content-Type')?.split(';')[0];if(!['image/jpeg','image/png','image/webp'].includes(type))return json({error:'Upload JPG, PNG or WEBP only.'},400);let bytes=await request.arrayBuffer();if(bytes.byteLength>IMAGE_LIMIT||bytes.byteLength<10)return json({error:'Image must be under 5 MB.'},400);let b=new Uint8Array(bytes),valid=type==='image/png'?b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71:type==='image/jpeg'?b[0]===255&&b[1]===216:b[0]===82&&b[1]===73&&b[2]===70&&b[3]===70&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;if(!valid)return json({error:'Invalid image file.'},400);let id=crypto.randomUUID();await env.BUCKET.put(prefix+id,bytes,{httpMetadata:{contentType:type}});return json({url:'/api/images/'+id+suffix})}

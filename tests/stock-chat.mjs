@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const app=readFileSync('web/app.js','utf8');
+const ctx={fmt:String,money:String};
+vm.runInNewContext(app.slice(app.indexOf('function movementTime('),app.indexOf('function movementSource('))+readFileSync('web/monitor.js','utf8'),ctx);
+const d={products:[{sku:'XC-145',name:'Charger',stock:8,stockAlert:10,boxNumber:'B1',monthlySales:30,category:'Charger',lots:[]},{sku:'XC-120',name:'Cable',stock:0,category:'Cable'},{sku:'Inactive',stock:999,active:false}],orders:[{type:'sales',lines:[{sku:'XC-145',qty:3,fulfilled:1}]}],moves:[{date:'2026-12-25T19:00:00Z',sku:'XC-145',delta:8,type:'Opening stock'}]};
+const before=JSON.stringify(d);
+const ask=(q,prior)=>ctx.askStock(d,q,prior,new Date('2026-12-26T02:00:00Z')).text;
+for(const [q,re] of [['XC-145 ka stock kitna hai?',/Free 6/],['Total stock kitna hai?',/On hand 8/],['Low stock',/XC-145/],['Out of stock',/XC-120/],['Category wise stock',/Charger · 8/],['Aaj ka movement',/In \+8/],['Reorder list',/Buy 36/],['XC-145 me 50 add karo',/read-only/],['XC-888 stock',/nahi mila/],['box B1',/XC-145/],['15 din ka stock',/6 days/]])assert.match(ask(q),re,q);
+assert.match(ask('iska box number?','XC-145'),/Box B1/);
+assert.equal(before,JSON.stringify(d));
+console.log('Chat passed');
