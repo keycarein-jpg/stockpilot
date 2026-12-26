@@ -1,0 +1,14 @@
+{
+  "name": "stockpilot",
+  "main": ".cloudflare/worker.mjs",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/cloudflare.mjs" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "stockpilot-inventory", "migrations_dir": "drizzle" }
+  ],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "stockpilot-product-images" }
+  ]
+}
