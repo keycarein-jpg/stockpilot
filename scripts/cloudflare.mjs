@@ -14,3 +14,23 @@ mkdirSync('.cloudflare',{recursive:true});
 writeFileSync('.cloudflare/worker.mjs',`import {pbkdf2Async} from '@noble/hashes/pbkdf2.js';
 import {sha256} from '@noble/hashes/sha2.js';
 `+source.replace(native,replacement));
+
+// Keep the standard R2 build intact. Adapt the Cloudflare deployment to KV.
+const worker = readFileSync('.cloudflare/worker.mjs','utf8');
+const adapter = `
+function imageBucket(kv) {
+ return {
+  put(key, bytes, options) {
+   return kv.put(key, bytes, {metadata: options.httpMetadata});
+  },
+  async get(key) {
+   const {value, metadata} = await kv.getWithMetadata(key, 'arrayBuffer');
+   return value === null ? null : {body:value, httpMetadata:metadata};
+  }
+ };
+}
+`;
+if (!worker.includes('env.BUCKET.put') || !worker.includes('env.BUCKET.get')) {
+ throw Error('Check image storage adapter before deploying');
+}
+writeFileSync('.cloudflare/worker.mjs',adapter + worker.replaceAll('env.BUCKET.', 'imageBucket(env.IMAGES).'));

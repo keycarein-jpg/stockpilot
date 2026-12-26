@@ -4,11 +4,21 @@
   "compatibility_date": "2025-11-01",
   "workers_dev": true,
   "preview_urls": false,
-  "build": { "command": "node scripts/cloudflare.mjs" },
+  "build": {
+    "command": "node scripts/cloudflare.mjs"
+  },
   "d1_databases": [
-    { "binding": "DB", "database_name": "stockpilot-inventory", "migrations_dir": "drizzle" }
+    {
+      "binding": "DB",
+      "database_name": "stockpilot-inventory",
+      "migrations_dir": "drizzle",
+      "database_id": "9d91f601-60da-4c2b-b5c4-94e69ba6f148"
+    }
   ],
-  "r2_buckets": [
-    { "binding": "BUCKET", "bucket_name": "stockpilot-product-images" }
+  "kv_namespaces": [
+    {
+      "binding": "IMAGES",
+      "id": "1a8add08320248a48f0b6548b87d8478"
+    }
   ]
 }
