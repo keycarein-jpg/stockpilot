@@ -53,7 +53,7 @@ async function request(path, {user='owner', method='GET', body, headers={}, stat
     body = JSON.stringify(body);
   }
   if (method !== 'GET' && !h.has('X-StockPilot')) h.set('X-StockPilot', '1');
-  const response = await worker.fetch(new Request(base + path, {method, headers:h, body}), {DB, BUCKET, STOCK_OWNER:'owner'});
+  const response = await worker.fetch(new Request(base + path, {method, headers:h, body}), {DB, BUCKET, STOCK_TRUST_PLATFORM:'true',STOCK_OWNER:'owner'});
   assert.equal(response.status, status, method + ' ' + path + ' for ' + user);
   return response;
 }

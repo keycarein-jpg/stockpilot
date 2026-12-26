@@ -12,7 +12,7 @@ const DB={prepare(sql){
   return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})})};
 }};
 const base='https://local.test';
-const api=(url,options={})=>worker.fetch(new Request(base+url,{...options,headers:{...options.headers,'oai-authenticated-user-id':'local-test'}}),{DB,STOCK_OWNER:'local-test'});
+const api=(url,options={})=>worker.fetch(new Request(base+url,{...options,headers:{...options.headers,'oai-authenticated-user-id':'local-test'}}),{DB,STOCK_TRUST_PLATFORM:'true',STOCK_OWNER:'local-test'});
 function browser(account="shared",cache=new Map()){
   let pending;
   const doc={documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null};

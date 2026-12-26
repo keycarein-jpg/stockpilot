@@ -22,7 +22,7 @@ const DB = {
 const origin = 'https://local.test';
 const fetch = (path, options = {}) => worker.fetch(new Request(new URL(path, origin), {
   ...options, headers: { ...options.headers, 'oai-authenticated-user-id': 'stock-test' }
-}), { DB, STOCK_OWNER:'stock-test' });
+}), { DB, STOCK_TRUST_PLATFORM:'true',STOCK_OWNER:'stock-test' });
 const html = await (await fetch('/')).text();
 const scripts = [];
 for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) {

@@ -13,7 +13,7 @@ const DB={prepare(sql){
 }};
 const base='https://local.test';
 const call=async(user,path,method='GET',body,status=200)=>{
- const r=await worker.fetch(new Request(base+path,{method,headers:{'oai-authenticated-user-id':user,'X-StockPilot':'1'},body:JSON.stringify(body)}),{DB});
+ const r=await worker.fetch(new Request(base+path,{method,headers:{'oai-authenticated-user-id':user,'X-StockPilot':'1'},body:JSON.stringify(body)}),{DB,STOCK_TRUST_PLATFORM:'true'});
  const result=await r.json();assert.equal(r.status,status,path+' '+JSON.stringify(result));return result;
 };
 const data={products:[{sku:'Item',stock:3,costPrice:22,lots:[],warehouseStock:{main:3}}],moves:[],warehouses:[{id:'main'}],contacts:[],orders:[],transfers:[]};

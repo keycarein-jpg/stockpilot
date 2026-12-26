@@ -1,0 +1,58 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { DatabaseSync } from 'node:sqlite';
+import worker from '../dist/server/index.js';
+
+// Run the real worker on a temporary, in-memory version of the workspace table.
+const sqlite=new DatabaseSync(':memory:');
+for (const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()) sqlite.exec(readFileSync('drizzle/'+file,'utf8'));
+const DB={prepare(sql){
+  const stmt=sqlite.prepare(sql);
+  return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})})};
+}};
+const base='https://local.test';
+const env={DB,STOCK_OWNER:'owner',STOCK_ADMIN_EMAIL:'boss@example.com',STOCK_SETUP_CODE:crypto.randomUUID()};
+const password='Example for test only '+crypto.randomUUID();
+const admin={email:env.STOCK_ADMIN_EMAIL,password,code:env.STOCK_SETUP_CODE};
+const call=async(path,cookie='',body,status=200,method=body?'POST':'GET',origin=base)=>{
+ const r=await worker.fetch(new Request(base+'/api/'+path,{method,headers:{Cookie:cookie,Origin:origin,'X-StockPilot':'1','oai-authenticated-user-id':'owner'},body:JSON.stringify(body)}),env);
+ const result=await r.json();
+ assert.equal(r.status,status,path+JSON.stringify(result));
+ const header=r.headers.get('Set-Cookie');
+ if(header)assert.match(header,/Secure; HttpOnly; SameSite=Strict/);
+ return {...result,cookie:header?.split(';')[0]};
+};
+await call('workspace','',undefined,401);
+await call('auth/signup','',{...admin,code:'incorrect'},403);
+await call('auth/signup','',admin,403,'POST','https://elsewhere.test');
+const owner=(await call('auth/signup','',admin)).cookie;
+await call('auth/signup','',admin,403);
+const opt={role:'viewer',companies:['shared'],permissions:['salePrice'],name:'Employee',email:'employee@example.com'};
+const {code}=await call('team',owner,opt);
+const login={email:opt.email,password,code};
+await call('auth/signup','',{...login,email:'other@example.com'},403);
+const employee=(await call('auth/signup','',login)).cookie;
+await call('auth/signup','',login,403);
+await call('team',employee,undefined,403);
+await call('workspace?account=other',employee,undefined,403);
+await call('workspace',employee,{},403,'PUT');
+sqlite.prepare("INSERT INTO inventory_workspace(id,revision,payload,updated_at,updated_by) VALUES ('shared',1,?,'now','owner')").run(JSON.stringify({products:[{sku:'one',stock:3,costPrice:10,salePrice:15}],moves:[]}));
+const item=(await call('workspace',employee)).data.products[0];
+assert.equal(item.salePrice,15);
+assert.equal(item.costPrice,undefined);
+const {id}=(await call('team',owner)).members[0];
+await call('team',owner,{...opt,id,role:'manager',permissions:[]},200,'PUT');
+await call('workspace',employee,undefined,401);
+await call('auth/login','',{...login,password:'incorrect'},401);
+const manager=(await call('auth/login','',login)).cookie;
+await call('images',manager,{},403);
+await call('weekly',manager,undefined,403);
+await call('team',owner,{id},200,'DELETE');
+await call('workspace',manager,undefined,401);
+await call('auth/login','',login,401);
+await call('auth/logout',owner,{});
+await call('workspace',owner,undefined,401);
+for(let i=0;i<10;i++)await call('auth/signup','',{...login,email:'bad@example.com'},403);
+await call('auth/signup','',{...login,email:'bad@example.com'},429);
+console.log('Local login, signup, CSRF, permission checks, session invalidation and throttling passed');
