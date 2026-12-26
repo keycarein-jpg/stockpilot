@@ -1,9 +1,16 @@
 {
- "name":"stockpilot",
- "private":true,
- "type":"module",
- "engines":{"node":">=22.13.0"},
- "scripts":{"build":"node scripts/cloudflare.mjs","deploy":"wrangler deploy","migrate":"wrangler d1 migrations apply DB --remote"},
- "dependencies":{"@noble/hashes":"2.0.1"},
- "devDependencies":{"wrangler":"^4.45.0"}
+ "name": "stockpilot",
+ "private": true,
+ "type": "module",
+ "engines": {
+  "node": ">=22.13.0"
+ },
+ "scripts": {
+  "build": "node scripts/cloudflare.mjs",
+  "deploy": "wrangler deploy",
+  "migrate": "wrangler d1 migrations apply DB --remote"
+ },
+ "devDependencies": {
+  "wrangler": "^4.45.0"
+ }
 }

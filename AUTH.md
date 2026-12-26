@@ -14,3 +14,20 @@ The admin manages access, companies, approvals and scheduled reports. Managers c
 For employee password loss revoke and reinvite. Admin recovery requires a trusted database operator to remove the admin sessions and corresponding login row, preserving the owner and inventory, then repeat setup. There is no self-service email reset or MFA.
 
 Build with `node scripts/build.mjs`. Run each tests/*.mjs with Node 24 against temporary SQLite. Check signup, login, logout, company scoping and role changes on staging before deploying. Keep the prior worker available for rollback.
+
+## Cloudflare deployment
+
+Use npm ci and npx wrangler deploy on main. The Wrangler build runs scripts/cloudflare.mjs.
+Apply new migrations with npm run migrate before deploying schema-dependent changes.
+Cloudflare uses DB (D1) and IMAGES (KV). The initial owner UUID is stored in stockpilot_owner.
+Preserve the Worker secrets across deployments. STOCK_PEPPER is a persistent random
+32-byte secret encoded as hex. Losing or changing it invalidates password verification.
+Never put it in the repository. Remove STOCK_SETUP_CODE after admin signup.
+
+Cloudflare logins use a separate v1 credential format. The browser performs
+PBKDF2-SHA256 with 600,000 iterations using an installation-specific prefix and
+the normalized email. The Worker uses HMAC-SHA256 with STOCK_PEPPER and a unique
+random per-account salt to store a verifier. Treat the browser-derived value
+as a password. Never log request bodies. The UI checks password length before
+derivation. The server can check only the derived format. Do not interchange
+the standard and Cloudflare login tables. Test the built client and Worker together.
