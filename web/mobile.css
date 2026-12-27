@@ -1,0 +1,125 @@
+/* Login and read-only lookup are shared between desktop and phone sizes. */
+#cloudLock.auth-screen{background:var(--bg);overflow-y:auto;padding:calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));align-items:safe center}
+#cloudLock .auth-card{background:var(--surface,#fff);color:var(--ink);width:min(100%,410px);min-width:0;border:1px solid var(--line);border-radius:20px;padding:clamp(18px,6vw,30px);box-shadow:0 8px 32px #2335520b}
+.auth-brand,.login-switch,.pass-entry{display:flex;align-items:center}
+.auth-brand{font-size:1.1rem;font-weight:750;gap:10px;letter-spacing:-.03em}
+.auth-card h1{font-size:clamp(1.28rem,6.25vw,1.55rem);line-height:1.22;margin:24px 0 8px;letter-spacing:-.035em}
+.auth-card p,.auth-card small,.login-switch span{color:var(--muted);font-weight:450;line-height:1.5;font-size:.91rem}
+.auth-card p{margin:0 0 21px}
+.auth-card form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.auth-card .field{min-width:0;font-size:.9rem;font-weight:600;display:grid;gap:6px}
+.auth-card input,.auth-card .primary{width:100%;min-width:0;font-size:16px;min-height:48px}
+.pass-entry{position:relative}
+.pass-entry input{padding-right:70px}
+.auth-card button:not(.primary){background:none;color:var(--action-ink,var(--blue));padding:5px 4px;min-height:44px;font-size:.91rem;font-weight:650}
+#revealPass{position:absolute;right:5px;min-width:54px}
+.auth-card [role=alert]:empty{display:none}
+.auth-card [role=alert],.lookup-error{color:var(--red);overflow-wrap:anywhere}
+.auth-card .login-switch{flex-wrap:wrap;justify-content:center;gap:0 4px;padding-top:10px;border-top:1px solid var(--line)}
+#deskDialog .lookup-entry,#lookupStart,#lookupResult button{display:flex;gap:8px;align-items:center;justify-content:center;min-height:46px;width:100%;white-space:normal}
+#deskDialog .lookup-entry{margin-bottom:10px}
+#lookupForm{display:flex;align-items:center;gap:8px;margin:12px 0}
+#lookupForm input{min-width:0}
+#lookupForm :is(input,button){min-height:46px}
+.lookup-scan:has(#lookupCamera:not([hidden])) #lookupStart{display:none}
+.lookup-info,.phone-install small{color:var(--muted);overflow-wrap:anywhere;font-size:.92rem}
+.lookup-info{margin:0 0 14px}
+#lookupMessage:not(:empty){margin:10px 0}
+.lookup-product{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:14px 0}
+.lookup-product div:last-child{overflow-wrap:anywhere;min-width:0}
+.lookup-product small{display:block;color:var(--muted);font-size:.9rem}
+.lookup-place{margin:0 0 12px;font-size:.89rem;overflow-wrap:anywhere}
+.lookup-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.lookup-counts span{background:var(--bg);border-radius:10px;color:var(--muted);padding:10px;font-size:.875rem;overflow-wrap:anywhere}
+.lookup-counts strong{display:block;font-size:1.18rem;color:var(--ink)}
+.lookup-counts span:first-child{background:var(--action-soft)}
+.lookup-counts span:first-child strong{color:var(--action-ink)}
+.phone-install p{margin:4px 0 18px;line-height:1.55}
+#phoneInstall{width:100%;margin-bottom:16px}
+.phone-menu-tools,.desk-quick .phone-check,#phoneSync{display:none}
+@media screen and (max-width:700px){
+ html{scroll-padding-bottom:calc(85px + env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+ html,body{min-width:0}
+ body{min-height:100dvh}
+ main{padding-top:14px}
+ body aside{padding:calc(9px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 9px max(12px,env(safe-area-inset-left))}
+ body aside .navlabel,#deskBar #deskExit,#deskDialog .desk-only,main>header .eyeline,main>header #scanBtn,main>header .actions:has(#scanBtn):not(:has(button:is(#bulkHubBtn,#addBtn):not([hidden]))){display:none}
+ html:not([data-role=viewer]) #accountButton{width:calc(100% - 106px);min-height:44px;margin:0;border-color:#ffffff39}
+ #accountButton [data-store-name]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+ #accountButton .brand-info{min-width:0;flex:1}
+ #deskBar{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(9px + env(safe-area-inset-top));gap:7px;z-index:4;margin:0}
+ #deskBar .desk-find span{display:none}
+ #deskBar :is(.desk-find,.desk-bell){height:44px;width:44px;min-width:44px;justify-content:center;padding:0;color:white;background:#ffffff12;border:1px solid #ffffff39;border-radius:12px}
+ #deskBar :is(.desk-find,.desk-bell) svg{width:22px;height:22px}
+ #deskBar :is(.desk-find,.desk-bell):hover{color:white;background:#ffffff22}
+ #phoneSync button{min-height:44px}
+ #phoneSync:not([hidden]){display:flex;gap:6px;align-items:center;justify-content:space-between;border:1px solid var(--line);color:var(--orange);padding:10px;margin-bottom:10px;border-radius:10px;background:var(--surface);font-size:.9rem;font-weight:600}
+ main>header{gap:10px;align-items:center;margin-bottom:13px}
+ main>header h1{font-size:1.38rem;line-height:1.27;overflow-wrap:anywhere;margin:0}
+ main>header>div{min-width:0;max-width:100%}
+ html:is([data-page=dashboard],[data-page=alerts],[data-page=contacts],[data-page=sales],[data-page=purchase],[data-page=viewer]) #subtitle{display:none}
+ html[data-page=dashboard] main>header .actions{display:none}
+ .desk-priority .desk-stat{padding:12px;gap:3px}
+ .desk-stat b{font-size:1.55rem;margin:0}
+ .desk-stat span,.desk-quick button{line-height:1.25;min-height:20px}
+ .desk-stat span svg{flex:none}
+ .desk-stat small{font-size:.81rem}
+ .desk-stockline{gap:0 12px;border-block:1px solid var(--line);padding:3px 0}
+ .desk-stockline button{min-height:39px;white-space:normal;overflow-wrap:anywhere}
+ .desk-quick button{min-height:46px}
+ .desk-quick:has(.phone-check) [data-task=focus]{display:none}
+ .desk-quick .phone-check{display:flex}
+ .desk-priority .desk-work{display:grid;gap:0;grid-template-columns:minmax(0,1fr);padding:12px 14px 4px}
+ .desk-work strong{padding:0 0 8px}
+ .desk-work button.inv-link{min-height:43px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);border-radius:0;font-size:.89rem;white-space:normal;text-align:left;padding:6px 0}
+ .desk-work button.inv-link:last-child{justify-content:center}
+ .desk-work button b{font-variant-numeric:tabular-nums}
+ #deskBottom{padding-inline:max(5px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-right))}
+ #deskBottom button{min-height:54px}
+ #deskBottom [data-task=focus][aria-current=page]{box-shadow:inset 0 0 0 2px var(--action-border)}
+ .phone-menu-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+ .phone-menu-tools button{flex:auto;min-height:44px;padding:6px 8px;white-space:normal;font-size:.85rem}
+ #deskDialog .desk-menu .desk-pin{min-width:44px;min-height:44px}
+ #deskDialog .desk-menu button:not(.desk-pin){min-height:46px;padding:9px 4px}
+ body :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){font-size:16px!important}
+ :is(main,dialog) :is(select,input,textarea){scroll-margin-block:12px}
+ :is(#dlg,#deskDialog,#accountsDialog,#bulkHub){width:min(96vw,580px);max-width:96vw;max-height:calc(100dvh - 24px - env(safe-area-inset-bottom) - env(safe-area-inset-top));scroll-padding-block:78px 84px;overscroll-behavior:contain;color:var(--ink);background:var(--surface);padding:0 14px 14px}
+ :is(#dlg,#deskDialog,#accountsDialog,#bulkHub) .modalhead{z-index:5;position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--line);gap:8px;margin-bottom:12px;padding:10px 0}
+ :is(#dlg,#deskDialog,#accountsDialog,#bulkHub) .modalhead :is(h1,h2){font-size:1.12rem;line-height:1.3;overflow-wrap:anywhere}
+ :is(#dlg,#deskDialog,#accountsDialog,#bulkHub) .modalhead .iconbtn{min-width:44px;min-height:44px;padding:5px;flex:none}
+ #dlg #form>.modalactions,#accountsDialog .modalactions,#deskDialog[data-panel=import] .modalactions{position:sticky;bottom:-14px;z-index:5;background:var(--surface);border-top:1px solid var(--line);gap:7px;flex-wrap:wrap;margin-top:14px;padding:10px 0}
+ #dlg:has(.product-editor) #form>.modalactions{bottom:0}
+ #dlg #form>.modalactions button,#accountsDialog .modalactions button,#deskDialog[data-panel=import] .modalactions button{min-height:44px;white-space:normal;line-height:1.25;padding:8px 11px;min-width:0}
+ #dlg:has(#variantSwitch:not(:checked)) #form>.modalactions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);padding-block:7px;gap:6px}
+ #dlg:has(#variantSwitch:not(:checked)) #form>.modalactions button{padding-inline:5px;justify-content:center;font-size:.88rem}
+ #dlg:has(#variantSwitch:not(:checked)) #saveNext{grid-column:1/-1;grid-row:2}
+ #dlg:has(#variantSwitch:not(:checked)) #save{grid-column:2;grid-row:1}
+ #dlg #form, #dlg #modalBody,#dlg #modalBody .field{min-width:0}
+ #dlg #modalBody .fields{grid-template-columns:minmax(0,1fr)}
+ #dlg .field :is(input:not([type=checkbox],[type=radio]),select){min-height:44px;min-width:0;max-width:100%}
+ #deskDialog #deskResults{max-height:54dvh}
+ body:has(dialog[open]){overflow:hidden}
+ html[data-page=viewer] #accountButton{width:100%}
+ html[data-page=viewer] main>header .actions{display:none}
+ .viewer-list #viewerQuery{margin:0 0 12px;width:100%}
+ .viewer-list .tablewrap{overflow:visible;margin:0}
+ .viewer-list :is(table,tbody){display:block;width:100%;min-width:0}
+ .viewer-list thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .viewer-list tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;border-top:1px solid var(--line);padding:13px 0}
+ .viewer-list td{display:grid;gap:2px;padding:0;border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;font-weight:600}
+ .viewer-list td:first-child{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+ .viewer-list td:not(:first-child):before{content:attr(data-label);font-weight:400;font-size:.78rem;color:var(--muted)}
+ #toast{max-width:calc(100vw - 24px);overflow-wrap:anywhere;bottom:calc(84px + env(safe-area-inset-bottom))}
+}
+@media screen and (max-width:370px){
+ #deskBottom button{font-size:.72rem}
+ .desk-priority .desk-stat{padding:10px}
+ .desk-stat span{font-size:.86rem}
+ .desk-priority .desk-quick button{font-size:.82rem;gap:4px}
+ .desk-quick button svg{width:17px}
+ .desk-stat small{font-size:.78rem}
+ .phone-menu-tools button{font-size:.8rem}
+}
+@media screen and (max-width:700px) and (max-height:480px){
+ :is(#deskDialog,#dlg,#bulkHub,#accountsDialog) .modalhead,#dlg #form>.modalactions{position:static}
+}

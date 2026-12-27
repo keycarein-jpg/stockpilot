@@ -2,6 +2,7 @@
 const cloud={revision:0,ready:false,writing:false,pending:null,blocked:false,enabled:true,message:'Connecting…',inFlight:null,readingFile:false,cached:true};
 function cloudStatus(message){
   cloud.message=message;
+  if(typeof mobileSyncStatus==='function')mobileSyncStatus();
   const e=document.querySelector('#cloudStatus');
   if(e)e.textContent=message;
   const detail=document.querySelector('#cloudDetail');
@@ -70,7 +71,7 @@ async function writePending(){
         return;
       }
     }
-  }finally{cloud.writing=false}
+  }finally{cloud.writing=false;if(typeof mobileSyncStatus==='function')mobileSyncStatus()}
 }
 function cachedWorkspace(){
   try {

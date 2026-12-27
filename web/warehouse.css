@@ -151,22 +151,22 @@
 .wh-console:has(#cameraArea:not([hidden]))>.wh-camera-start,
 .wh-pack:has(#itemArea:not([hidden]))>.wh-camera-start,
 .item-scanner:has(#itemArea:not([hidden]))>.wh-camera-start,
-:is(#cameraArea,#itemArea)[hidden],
-:is(#cameraArea,#itemArea) .cam-torch[hidden] {display:none}
-:is(#cameraArea,#itemArea):not([hidden]) {
+:is(#cameraArea,#itemArea,#lookupCamera)[hidden],
+:is(#cameraArea,#itemArea,#lookupCamera) .cam-torch[hidden] {display:none}
+:is(#cameraArea,#itemArea,#lookupCamera):not([hidden]) {
   display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;
 }
-:is(#cameraArea,#itemArea) .cam-frame {
+:is(#cameraArea,#itemArea,#lookupCamera) .cam-frame {
   flex:0 0 100%;width:100%;aspect-ratio:2/1;max-height:300px;
   position:relative;border-radius:12px;overflow:hidden;background:#101827;
 }
-:is(#cameraArea,#itemArea) .cam-frame video {
+:is(#cameraArea,#itemArea,#lookupCamera) .cam-frame video {
   display:block;height:100%;max-height:none;width:100%;margin:0;
   object-fit:cover;object-position:center;
 }
-:is(#cameraArea,#itemArea) button {min-height:46px;flex:1 1 auto;min-width:0;font-size:.94rem;font-weight:650;padding:10px 12px}
-:is(#cameraArea,#itemArea) :is([data-act="camera-stop"],#itemStop) {color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
-:is(#cameraArea,#itemArea) .cam-status {flex:0 0 100%;font-size:.875rem;color:var(--muted);line-height:1.35}
+:is(#cameraArea,#itemArea,#lookupCamera) button {min-height:46px;flex:1 1 auto;min-width:0;font-size:.94rem;font-weight:650;padding:10px 12px}
+:is(#cameraArea,#itemArea,#lookupCamera) :is([data-act="camera-stop"],#itemStop) {color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
+:is(#cameraArea,#itemArea,#lookupCamera) .cam-status {flex:0 0 100%;font-size:.875rem;color:var(--muted);line-height:1.35}
 @media(max-width:700px){
   .wh-mode,.scanner-panel,.wh-pack,.item-scanner {scroll-margin-top:10px}
   .wh-mode,.wh-grid,.wh-console,.wh-pack {gap:10px}
@@ -196,9 +196,9 @@
   .wh-pack #packRows table :is(td,th) {font-size:.86rem}
   .wh-pack #packRows table :is(td,th):first-child {width:42%}
   .wh-console .wh-box-choices {margin-top:8px}
-  :is(#cameraArea,#itemArea) .cam-frame {max-height:27vh;max-height:27svh}
-  :is(#cameraArea,#itemArea):not([hidden]) {gap:8px}
-  :is(#cameraArea,#itemArea) .cam-status {font-size:.84rem}
+  :is(#cameraArea,#itemArea,#lookupCamera) .cam-frame {max-height:27vh;max-height:27svh}
+  :is(#cameraArea,#itemArea,#lookupCamera):not([hidden]) {gap:8px}
+  :is(#cameraArea,#itemArea,#lookupCamera) .cam-status {font-size:.84rem}
   .bulk-intro .scanner-panel {display:flex;flex-direction:column;gap:14px}
   .bulk-intro .scanner-panel>.panelhead {order:2;margin:0}
   .bulk-intro .scanner-panel>.panelhead h2 {display:none}

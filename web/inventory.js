@@ -438,29 +438,36 @@ function invChips(){
 }
 function phoneInventoryRows(rows,variants=false){
   const keys=variants?invCompactColumns:displayedInventoryColumns();
+  const adjust=!picking&&(typeof canAction!=='function'||canAction('stock'));
+  const edit=!picking&&(typeof canAction!=='function'||canAction('products'));
   const visible=keys.map(id=>invColumns.find(c=>c.id===id))
-    .filter(c=>c&&!['name','stock','reserved','incoming','onHand','color','status'].includes(c.id));
+    .filter(c=>c&&!['name','stock','reserved','incoming','onHand','color','status','actions'].includes(c.id));
   return '<div class="inv-phone-list">'+rows.map(p=>{
     const sku=esc(p.sku),state=status(p);
     const summary=[p.color,p.variantModel].filter(Boolean);
     const extras=visible.map(c=>`<div><dt>${c.label}</dt><dd>${invCell(p,c)}</dd></div>`).join('')||
       `<div><dt>Reorder at</dt><dd>${fmt(reorder(p))}</dd></div>`;
+    const title=`${productPhoto(p)}
+      <span><strong>${esc(p.name)}</strong><small>${sku}${summary.length?' · '+summary.map(esc).join(' · '):''}</small>
+      ${inactiveMark(p)}</span>
+      <span class="inv-phone-available"><b class="${state==='out'?'red':state==='low'?'orange':'green'}">${fmt(invAvailable(p))}</b>Available</span>`;
+    const head=picking?
+      `<label class="inv-phone-row-head">
+        <span class="pick-box"><input type="checkbox" data-pick-sku="${sku}" aria-label="Select ${sku}" ${picked.has(p.sku)?'checked':''}></span>
+        <span class="inv-phone-product">${title}</span>
+      </label>`:
+      `<div class="inv-phone-row-head"><button type="button" class="inv-phone-product" data-open-item="${sku}">${title}</button></div>`;
     return `<article class="inv-phone-row">
-      <div class="inv-phone-row-head">
-        ${picking?shortPick(p):''}
-        <button type="button" class="inv-phone-product" data-open-item="${sku}">
-          ${productPhoto(p)}
-          <span><strong>${esc(p.name)}</strong><small>${sku}${summary.length?' · '+summary.map(esc).join(' · '):''}</small>
-          ${inactiveMark(p)}</span>
-          <span class="inv-phone-available"><b class="${state==='out'?'red':state==='low'?'orange':'green'}">${fmt(invAvailable(p))}</b>Available</span>
-        </button>
-      </div>
+      ${head}
       <div class="inv-phone-metrics"><span>On hand <b>${fmt(p.stock)}</b></span><span>Reserved <b>${fmt(invReserved(p))}</b></span><span>Incoming <b>${fmt(invIncoming(p))}</b></span></div>
+      <div class="inv-phone-tools">
+      ${adjust?`<button type="button" class="inv-link" data-act="adjust" data-sku="${sku}" aria-label="Adjust stock for ${sku}">± Stock</button>`:''}
       <details class="inv-phone-extra"><summary>Details${state!=='in'&&p.active!==false?badge(p):''}</summary>
         <dl>${extras}</dl>
         <button type="button" class="inv-link" data-open-item="${sku}">Open product</button>
-        ${keys.includes('actions')?'':`<button type="button" class="secondary" data-act="adjust" data-sku="${sku}">Adjust stock</button>`}
+        ${edit?`<button type="button" class="secondary" data-act="edit" data-sku="${sku}">Edit product</button>`:''}
       </details>
+      </div>
     </article>`;
   }).join('')+'</div>';
 }
@@ -471,7 +478,10 @@ function invResults(rows){
   if(mode==='variants')return familyView(rows);
   if(mode!=='products'&&!columns.length)return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
   if(!rows.length&&view==='alerts'&&!data.products.some(invNeedsStock))return '<div class="empty">No active products need restocking.</div>';
-  if(!rows.length)return '<div class="empty">'+(data.products.length?'No products match your filters.':'No products yet. Add a product or import a CSV.')+'</div>';
+  if(!rows.length){
+    const clear=inventoryPhone?.matches&&(phoneFilterCount()||invFilters.search)?'<button type="button" class="inv-link" data-inv="clear">Clear search and filters</button>':'';
+    return '<div class="empty">'+(data.products.length?'No products match your filters. '+clear:'No products yet. Add a product or import a CSV.')+'</div>';
+  }
   if(mode==='products')return invProducts(rows);
   if(inventoryPhone?.matches&&mode==='table'){
     if(!phoneWideTable)return phoneInventoryRows(rows);
@@ -512,7 +522,7 @@ function inventory(){
     .filter(([id])=>view!=='alerts'||id!=='variants');
   const phone=inventoryPhone?.matches;
   const count=`<h2 id="inv-count" aria-live="polite">${invCount(rows)}</h2>`;
-  const search=`<label class="inv-search"><span aria-hidden="true"></span><input type="search" data-inv-filter="search" aria-label="Search inventory" placeholder="${phone?'Name, SKU or barcode':'Name, SKU, tag, barcode, box or bin…'}" value="${esc(invFilters.search)}"></label>`;
+  const search=`<label class="inv-search"><span aria-hidden="true"></span><input type="search" data-inv-filter="search" aria-label="Search inventory" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="${phone?'Search':'Name, SKU, tag, barcode, box or bin…'}" value="${esc(invFilters.search)}"></label>`;
   const controls=`<div class="inv-head">
       ${phone?'':count}
       <div class="inv-modes" role="group" aria-label="Stock view">${modes.map(([key,label,text])=>`<button data-inv-mode="${key}" aria-label="${label}" title="${label}" aria-pressed="${invLayout().mode===key}">${layoutIcon(key)}${text}</button>`).join('')}</div>
@@ -533,7 +543,10 @@ function inventory(){
     <div id="inv-chips">${invChips()}</div>
     <div id="pick-bar">${pickToolbar(rows)}</div>`;
   const mobile=phone?`<div class="inv-phone-bar">${search}
-    <button type="button" class="secondary" data-inv="phone-tools" aria-controls="inv-phone-options" aria-expanded="false">Filters &amp; tools<span id="inv-phone-n">${phoneFilterCount()||''}</span></button></div>
+    <button type="button" class="secondary" data-task="lookup" aria-label="Find product by barcode" title="Find product by barcode">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M7 8v8m3-8v8m4-8v8m3-8v8"/></svg>
+    </button>
+    <button type="button" class="secondary" data-inv="phone-tools" aria-label="Filters and tools" aria-controls="inv-phone-options" aria-expanded="false">Filters<span id="inv-phone-n">${phoneFilterCount()||''}</span></button></div>
     <div class="inv-phone-count">${count}<div id="inv-phone-actions">${phoneInventoryActions()}</div></div>
     <div id="inv-phone-options" hidden>${controls}<button type="button" class="primary" data-inv="phone-done">Show ${fmt(rows.length)} results</button></div>`:'';
   return `<section class="panel inv-work${phone?' inv-phone':''}">${phone?mobile:controls}
@@ -629,6 +642,23 @@ function invOnFilter(e){
   }
 }
 document.addEventListener('input',invOnFilter);
+// The keyboard's search key can open one exact SKU straight from the list.
+// Keep ambiguous matches visible and preserve the user's current selection.
+function phoneSearchResult(rows,query){
+  const code=query.trim().toLowerCase();
+  if(!code||picking)return null;
+  if(rows.length===1)return rows[0];
+  const matches=rows.filter(p=>[p.sku,p.barcode,...p.lots.flatMap(l=>[l.barcode,l.lotBarcode])].some(v=>String(v||'').toLowerCase()===code));
+  return matches.length===1?matches[0]:null;
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||!inventoryPhone?.matches||e.target.dataset?.invFilter!=='search')return;
+  e.preventDefault();
+  invOnFilter(e);
+  const p=phoneSearchResult(inventoryRows(),e.target.value);
+  e.target.blur();
+  if(p)openInventoryResult(p.sku);
+});
 document.addEventListener('change',e=>{
   if(e.target.dataset.invColumn){
     invLayout().detailed=true;
@@ -889,15 +919,31 @@ function saveVariants(fd){
 }
 
 function productLayout(a,editing,field){
-  const block=keys=>keys.split(' ').map(key=>field(fields.find(f=>f[0]===key))).join('');
-  return `<div class="product-editor">
-    ${editing?'':'<label class="variant-switch"><input type="checkbox" id="variantSwitch" name="useVariants"> Add product with variations</label>'}
-    <div class="pe-grid pe-main">${block('name brand category productTag')}</div>
+  const phone=inventoryPhone?.matches;
+  const labels={stockAlert:'Stock alert qty',costPrice:'Cost (₹)',salePrice:'Selling (₹)',barcode:'Product barcode',category:'Category',productTag:'Product tag'};
+  const block=keys=>keys.split(' ').map(key=>{
+    const [k,label,type]=fields.find(f=>f[0]===key);
+    const html=field([k,phone&&labels[k]||label,type]);
+    if(!phone)return html;
+    const mode=type==='number'?(['costPrice','salePrice','bb'].includes(k)?'decimal':'numeric'):'';
+    const attrs=mode?'inputmode="'+mode+'" ':['sku','asin','barcode'].includes(k)?'autocapitalize="off" autocorrect="off" spellcheck="false" ':'';
+    return html.replace('<input ','<input '+attrs+(k==='barcode'&&!editing?'placeholder="Auto if blank" ':''));
+  }).join('');
+  const identity=phone?`<div class="pe-grid pe-main">${block('name brand stockAlert')}</div>
+    <fieldset id="singleFields">
+      <div class="pe-sku">${block('sku')}${editing?'':'<button type="button" class="secondary" data-pe="single" aria-label="Generate SKU">Generate</button>'}</div>
+      <div class="pe-grid pe-stock">${block('color stock costPrice salePrice barcode')}</div>
+    </fieldset>
+    <details class="pe-extra"><summary>Category &amp; product tag</summary><div class="pe-grid">${block('category productTag')}</div></details>`:
+    `<div class="pe-grid pe-main">${block('name brand category productTag')}</div>
     <div class="pe-grid">${block('stockAlert')}<small class="note">Alert at or below this quantity. Leave blank for automatic reorder level. Enter 0 for out-of-stock only.</small></div>
     <fieldset id="singleFields">
       <div class="pe-grid">${block('sku color stock costPrice salePrice barcode')}</div>
       ${editing?'':'<div class="entry-tools"><button type="button" class="inv-link" data-pe="single">Generate SKU</button><span class="note">Blank SKU and barcode fields are filled automatically.</span></div>'}
-    </fieldset>
+    </fieldset>`;
+  return `<div class="product-editor">
+    ${editing?'':'<label class="variant-switch"><input type="checkbox" id="variantSwitch" name="useVariants"> Add product with variations</label>'}
+    ${identity}
     ${editing?'<label class="field">Product status<select name="itemActivity">'+invOptions([['active','Active'],['inactive','Inactive']],a.active===false?'inactive':'active')+'</select></label>':variantPanel()}
     <details class="pe-extra"><summary>Product image</summary>${productImageField(a)}</details>
     <details class="pe-extra"><summary>Fulfilment & reorder settings</summary><div class="pe-grid">${block('channel lead safety')}</div></details>
@@ -937,7 +983,11 @@ function peValues(text){
   return [...new Set(text.split(/[,;\n\t]+/).map(v=>v.trim()).filter(Boolean))];
 }
 function peRow(option,attribute,values){
-  const input=(key,label,type='text')=>`<label><span>${label}</span><input aria-label="${label}" name="v_${key}" type="${type}" value="${esc(values[key]??'')}" ${type==='number'?'min="0" required step="'+(key==='stock'?'1':'0.01')+'"':''} ${['itemName','sku'].includes(key)?'required':''}></label>`;
+  const input=(key,label,type='text')=>{
+    const permissions=key==='stock'&&typeof canAction==='function'&&!canAction('stock')?'readonly':'';
+    const attributes=type==='number'?'min="0" required '+(key==='stock'?'step="1" inputmode="numeric"':'step="0.01" inputmode="decimal"'):['sku','barcode','asin'].includes(key)?'autocapitalize="off" spellcheck="false"':'';
+    return `<label><span>${label}</span><input aria-label="${label}" name="v_${key}" type="${type}" value="${esc(values[key]??'')}" ${attributes} ${['itemName','sku'].includes(key)?'required':''} ${permissions}></label>`;
+  };
   return `<div class="pe-row" data-option="${esc(option)}" data-attribute="${attribute}">
     <input type="hidden" name="v_kind" value="${attribute}"><div class="pe-line">${input('itemName','Item name')}${input('sku','SKU')}${input('costPrice','Cost (₹)','number')}${input('salePrice','Selling (₹)','number')}${input('stock','Qty','number')}
     <button type="button" class="iconbtn" data-pe="remove" aria-label="Remove ${esc(option)}">×</button></div>

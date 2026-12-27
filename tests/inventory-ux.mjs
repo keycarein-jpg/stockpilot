@@ -99,7 +99,7 @@ assert.equal(run("let opened;openStockItem=sku=>opened=sku;openInventoryResult('
 assert.equal(run('JSON.stringify(data)===snapshot'),true);
 console.log('Inventory navigation, user and company filter isolation, page selection, active alerts and filtered export passed.');
 
-for(const width of [320,390,700]){
+for(const width of [320,390,430,700]){
   const phone=workspace('shared','phone-user',width).run;
   const compact=phone('inventory()');
   assert.match(compact,/class="inv-phone-bar"/);
@@ -107,6 +107,25 @@ for(const width of [320,390,700]){
   assert.match(compact,/aria-controls="inv-phone-options" aria-expanded="false"/);
   assert.match(compact,/id="inv-phone-options" hidden[\s\S]*?Columns[\s\S]*?Saved filters[\s\S]*?Quick edit/);
   assert.match(compact,/data-inv="phone-table" aria-pressed="false">Full table/);
+  assert.match(compact,/data-task="lookup" aria-label="Find product by barcode"/);
+  assert.match(compact,/enterkeyhint="search"/);
+  assert.match(compact,/data-act="adjust" data-sku="SOLO"[^>]*>± Stock<\/button>\s*<details/);
+  assert.equal(phone(`phoneSearchResult(inventoryRows(),'ex-1').sku`),'EX-1');
+  assert.equal(phone(`phoneSearchResult(inventoryRows(),'ex-')`),null);
+  assert.equal(phone(`phoneSearchResult([{sku:'A',barcode:'0012',lots:[]},{sku:'B',lots:[{barcode:'0012'}]}],'0012')`),null);
+  assert.match(phone(`invFilters.search='no-such-sku';inventory()`),/Clear search and filters/);
+  phone('resetInventory()');
+  const create=phone('simpleProductFields(data.products[0],false)');
+  const edit=phone('simpleProductFields(data.products[0],true)');
+  for(const key of JSON.parse(phone('JSON.stringify(fields.map(f=>f[0]))'))){
+    for(const html of [create,edit])assert.equal(html.split('name="'+key+'"').length,2,'Exactly one '+key+' field');
+  }
+  assert.match(create,/class="pe-sku"[\s\S]*?name="sku"[\s\S]*?data-pe="single"/);
+  assert.match(create,/inputmode="numeric" name="stock"/);
+  assert.match(create,/inputmode="decimal" name="salePrice"/);
+  assert.match(create,/inputmode="decimal" name="costPrice"/);
+  assert.match(edit,/name="sku"[^>]+readonly/);
+  assert.doesNotMatch(edit,/data-pe="single"|id="variantSwitch"/);
   assert.doesNotMatch(compact,/<table\b/);
   const detailed=phone(`Object.assign(invPrefs,{mode:'table',detailed:true,columns:['name','color','asin','monthlySales']});inventory()`);
   const first=detailed.split('class="inv-phone-row"')[1].split('</article>')[0];
@@ -116,9 +135,15 @@ for(const width of [320,390,700]){
   assert.doesNotMatch(detailed,/<table\b/);
   assert.match(phone("phoneWideTable=true;inventory()"),/Mobile list[\s\S]*?<table[\s\S]*?ASIN/);
   assert.equal(phone("phoneWideTable=false;picking=true;(inventory().match(\/data-pick-sku=\/g)||[]).length"),25);
+  assert.match(phone('inventory()'),/<label class="inv-phone-row-head">[\s\S]*?data-pick-sku="SOLO"[\s\S]*?Case SOLO[\s\S]*?<\/label>/);
+  assert.doesNotMatch(phone('inventory()'),/data-act="adjust"/);
+  assert.equal(phone(`phoneSearchResult(inventoryRows(),'SOLO')`),null);
   assert.match(phone("invPrefs.mode='variants';inventory()"),/class="inv-phone-list"[\s\S]*?FAMILY/);
   assert.match(phone("go('alerts');inventory()"),/class="inv-phone-list"[\s\S]*?SOLO/);
+  phone("globalThis.canAction=()=>false");
+  assert.doesNotMatch(phone("inventory()"),/data-act="adjust"|data-act="edit"/);
+  assert.match(phone("peRow('Black','Color',{})"),/name="v_stock"[^>]*inputmode="numeric"[^>]*readonly/);
   assert.equal(phone('JSON.stringify(data)===snapshot'),true);
 }
-assert.doesNotMatch(workspace('shared','desktop',701).run('inventory()'),/class="inv-phone-list"/);
+assert.doesNotMatch(workspace('shared','desktop',701).run('inventory()'),/class="inv-phone-list"|data-task="lookup"/);
 console.log('Mobile search-first controls, compact and custom lists, selection, alerts and full table passed.');

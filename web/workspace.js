@@ -70,10 +70,12 @@ function deskInit(){
   <button type="button" class="desk-bell" data-task="notices" aria-label="Notifications">${deskIcon('bell')}<b id="noticeCount" hidden></b></button>
  </div>`);
  const exit=$('main header > button');
- if(exit)$('#deskBar').append(exit);
+ if(exit){exit.id='deskExit';$('#deskBar').append(exit)}
+ $('#deskBar').insertAdjacentHTML('afterend','<div id="phoneSync" role="status" hidden></div>');
+ if(typeof mobileSyncStatus==='function')mobileSyncStatus();
  document.body.insertAdjacentHTML('beforeend','<div id="deskBottom" role="navigation" aria-label="Quick navigation"></div><dialog id="deskDialog" aria-labelledby="deskDialogTitle"></dialog>');
  deskDialog=$('#deskDialog');
- deskDialog.addEventListener('close',()=>{if(!deskDialog.open){deskDialog.replaceChildren();delete deskDialog.dataset.panel}});
+ deskDialog.addEventListener('close',()=>{if(!deskDialog.open){if(deskDialog.dataset.panel==='lookup')stopCamera();deskDialog.replaceChildren();delete deskDialog.dataset.panel}});
  document.addEventListener('click',deskClick);
  document.addEventListener('keydown',e=>{
   if(e.target.matches('.alertline[data-open-item]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();return}
@@ -116,7 +118,9 @@ function paintBottom(){
  $('#deskBottom').innerHTML=list.map(([k,label,icon])=>`<button data-task="${k}" aria-current="${k===view||(view==='scan'&&k==='focus')||(['sales','purchase'].includes(view)&&k==='order-menu')?'page':'false'}">${deskIcon(icon)}${label}</button>`).join('');
 }
 function deskPanel(title,body,panel){
+ if(deskDialog.dataset.panel==='lookup')stopCamera();
  deskDialog.dataset.panel=panel;
+ deskDialog.scrollTop=0;
  deskDialog.innerHTML=`<div class="modalhead"><h2 id="deskDialogTitle">${esc(title)}</h2><button type="button" data-desk-close aria-label="Close" class="iconbtn">×</button></div>${body}`;
  if(!deskDialog.open){stopCamera();deskDialog.showModal()}
 }
@@ -125,7 +129,12 @@ function deskMenu(orders=false){
   const show=keys.filter(pageAllowed);
   return show.length?`<section class="desk-menu"><h3>${esc(title)}</h3>${show.map(k=>`<div class="desk-row"><button data-jump="${k}">${esc(deskName(k))}</button>${pin?pinButton(k):''}</div>`).join('')}</section>`:'';
  };
- deskPanel(orders?'Orders':'All pages',orders?group('Open orders & contacts',['sales','purchase','contacts']):group('Favourites',favourites())+deskGroups.map(([title,keys])=>group(title,keys)).join('')+group('Preferences',['settings'],false),orders?'orders':'menu');
+ const mobileTools=`<div class="phone-menu-tools">
+  ${pageAllowed('settings')?'<button class="secondary" data-jump="settings">Settings</button>':''}
+  <button class="secondary" data-task="phone-install">Add to home</button>
+  ${$('#deskExit')?'<button class="secondary" data-task="phone-exit">Log out</button>':''}
+ </div>`;
+ deskPanel(orders?'Orders':'All pages',orders?group('Open orders & contacts',['sales','purchase','contacts']):mobileTools+group('Favourites',favourites())+deskGroups.map(([title,keys])=>group(title,keys)).join('')+'<div class="desk-only">'+group('Preferences',['settings'],false)+'</div>',orders?'orders':'menu');
 }
 function orderMatches(o,query){
  return [o.id,o.contactName,o.reference,...o.lines.flatMap(l=>[l.name,l.sku])].join(' ').toLowerCase().includes(query.toLowerCase());
@@ -144,7 +153,7 @@ function deskSearch(raw){
  return list;
 }
 function openDeskSearch(){
- deskPanel('Search '+companyName(),'<input type="search" id="deskQuery" autofocus autocomplete="off" aria-label="Search products, contacts, orders or pages" placeholder="Product, SKU, barcode, order ID or page"><div id="deskResults"></div>','search');
+ deskPanel('Search '+companyName(),'<button class="secondary lookup-entry" data-task="lookup">'+deskIcon('scan')+' Check stock with camera</button><input type="search" id="deskQuery" autofocus autocomplete="off" aria-label="Search products, contacts, orders or pages" placeholder="Product, SKU, barcode, order ID or page"><div id="deskResults"></div>','search');
  const field=$('#deskQuery'),box=$('#deskResults');
  function draw(){
   box.innerHTML=deskSearch(field.value).map(x=>`<button class="desk-result" data-search-type="${x.task}" data-ref="${esc(x.ref)}"><strong>${esc(x.name)}</strong><small>${esc(x.sub)}</small></button>`).join('')||'<p class="empty">No matches in this company.</p>';
@@ -204,7 +213,7 @@ function priorityDashboard(s){
  return `<section class="desk-priority" aria-label="Work overview">
    <div class="desk-stats">${keys.map(([key,label,number,sub,tone])=>`<button class="desk-stat ${tone}" data-task="${key}"><span>${label}${deskIcon('right')}</span><b>${number}</b><small>${sub}</small></button>`).join('')}</div>
    <div class="desk-stockline" aria-label="Active SKU balances">${summary.map(([name,n,key])=>`<button data-task="${key}">${name} <b>${fmt(n)}</b></button>`).join('')}</div>
-   <div class="desk-quick">${quick.map((k,i)=>`<button data-task="${k}" class="${i?'secondary':'primary'}">${deskIcon(tasks[k][2])}${tasks[k][0]}</button>`).join('')}</div>
+   <div class="desk-quick">${quick.map((k,i)=>`<button data-task="${k}" class="${i?'secondary':'primary'}">${deskIcon(tasks[k][2])}${tasks[k][0]}</button>`).join('')}${quick.includes('focus')&&department==='general'?'<button class="secondary phone-check" data-task="lookup" aria-label="Check stock with camera">'+deskIcon('search')+'Check stock</button>':''}</div>
    <div class="desk-work"><strong>Pending work</strong>${work.map(([key,name,n])=>`<button class="inv-link" data-task="${key}">${name} <b>${fmt(n)}</b></button>`).join('')}<button class="inv-link" data-task="notices">All notifications</button></div>
  </section>`;
 }
@@ -316,11 +325,14 @@ function deskClick(e){
  if(d.ordersPending||d.ordersList)return jumpOrders(d.ordersPending||d.ordersList,!!d.ordersPending,overviewDays);
  if(d.task==='read'){deskSave('seen',noticeList(stats()).map(x=>noticeMarker(x.id)));refreshNotices();return}
  if(d.notice){deskSave('seen',[...new Set([...deskRead('seen',[]),Number(d.notice)])].slice(-100));refreshNotices()}
+ if(d.task==='lookup')return openStockLookup();
+ if(d.task==='phone-install')return showInstallHelp();
  if(d.deskClose!==undefined||d.searchType||d.task||d.jump)deskDialog.close();
  if(d.searchType)return openDeskResult(d.searchType,d.ref);
  if(d.jump)return go(d.jump);
  if(!d.task)return;
  switch(d.task){
+ case 'phone-exit':return $('#deskExit')?.click();
  case 'find':return openDeskSearch();
  case 'company':return openAccounts();
  case 'notices':showNotices();refreshQueue();return;

@@ -1,0 +1,80 @@
+/* Keep the existing table, filters and role-gated actions in one DOM. */
+.contact-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px;color:var(--muted)}
+.contact-tools input{width:min(100%,390px)}
+.contact-tools small:empty,.order-line-footer{display:none}
+.contact-list a{color:var(--action-ink);text-underline-offset:3px}
+@media screen and (max-width:700px){
+  html:is([data-page=sales],[data-page=purchase],[data-page=contacts]) main header{margin-bottom:12px}
+  html:is([data-page=sales],[data-page=purchase],[data-page=contacts]) main header :is(#subtitle,.eyeline){display:none}
+  html:is([data-page=sales],[data-page=purchase]) #content>.stats{gap:8px;margin:0 0 12px}
+  html:is([data-page=sales],[data-page=purchase]) #content .stat{min-height:0;padding:9px 12px}
+  html:is([data-page=sales],[data-page=purchase]) #content .stat :is(.symbol,small){display:none}
+  html:is([data-page=sales],[data-page=purchase]) #content .stat strong{font-size:1.15rem;line-height:1.3;letter-spacing:-.025em;overflow-wrap:anywhere;margin-top:2px}
+  #content>.panel:has(.biz-table){background:transparent;border:0;box-shadow:none;padding:0}
+  #content>.panel:has(.biz-table)>.panelhead{display:block;margin:0 0 12px}
+  #content>.panel:has(.biz-table)>.panelhead>div:first-child{display:none}
+  #content>.panel:has(.biz-table) .actions{gap:8px}
+  #content>.panel:has(.biz-table) .actions button{flex:1 1 40%;min-width:0;padding:9px 7px;white-space:normal;line-height:1.35;font-size:.9rem}
+  #content>.panel:has(.biz-table) .actions .primary{order:-1}
+  #content>.panel:has(.biz-table) .actions button[data-business=contact-new]{flex-basis:100%}
+  #orderTools{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;padding:0}
+  #orderTools :is(input,span){grid-column:1/-1}
+  #orderTools :is(select,input),.contact-tools input{width:100%;min-width:0;min-height:44px;font-size:16px;padding-inline:9px}
+  #orderTools span,.contact-tools small{font-size:.86rem}
+  .tablewrap:has(>.biz-table){margin:0;overflow:visible;min-width:0}
+  .biz-table{display:block;white-space:normal;margin:0}
+  .biz-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+  .biz-table tbody{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+  .biz-table tbody tr:not([hidden]){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;
+    padding:13px;background:var(--surface);border:1px solid var(--line);border-radius:12px
+  }
+  .biz-table tr[hidden]{display:none}
+  .biz-table tbody tr td{min-width:0;padding:0;border:0;font-size:.92rem;overflow-wrap:anywhere;line-height:1.4}
+  .biz-table tbody td strong{font-size:1rem}
+  .biz-table td small{font-size:.82rem;margin-top:2px}
+  .biz-table [data-label]::before{content:attr(data-label);display:block;font-size:.79rem;font-weight:550;color:var(--muted);margin:0 0 3px}
+  .biz-table button,#content>.panel:has(.biz-table) .actions button{min-height:44px}
+  .biz-table .mini{font-size:.875rem;line-height:1.25;white-space:normal}
+
+  .order-list tbody tr:not([hidden]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+  .order-list td:nth-child(6){grid-area:1/2;justify-self:end;align-self:start}
+  .order-list td:nth-child(2){grid-column:1/-1;font-weight:600}
+  .order-list td:nth-child(3){grid-column:1/-1;color:var(--muted)}
+  .order-list td:nth-child(5){text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+  .order-list td:last-child{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding-top:9px;border-top:1px solid var(--line)}
+  .order-list td .mini{flex:1 1 20%;min-width:0;padding-inline:5px}
+  .order-list td [data-business=order-fulfill]{background:var(--blue);color:var(--on-accent)}
+  .order-list td [data-business=order-cancel]{color:var(--red);background:var(--bg)}
+  .contact-list td:nth-child(2){background:var(--bg);color:var(--muted);border-radius:6px;padding:4px 7px;align-self:start;font-size:.82rem}
+  .contact-list td[data-label]{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:5px;grid-column:1/-1}
+  .contact-list td:nth-child(3){grid-column:1;grid-row:2}
+  .contact-list td:last-child{grid-column:2;grid-row:2;text-align:right}
+  .contact-list td .mini{width:100%}
+  .contact-list a{display:flex;align-items:center;min-height:44px}
+
+  #dlg:has(.biz-table,.contact-fields) :is(input,select){width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;padding:9px}
+  #dlg:has(.biz-table,.contact-fields) :is(.fields,.field){grid-template-columns:minmax(0,1fr);min-width:0}
+  #dlg:has(.biz-table,.contact-fields) :is(#modalBody,#modalTitle){overflow-wrap:anywhere;min-width:0}
+  #dlg:has(.biz-table,.contact-fields) .modalactions button{white-space:normal;min-height:44px}
+  #dlg .biz-table tbody tr:not([hidden]){background:var(--bg);gap:10px;padding:11px}
+  #dlg .order-detail tbody tr:not([hidden]),#dlg .order-process tbody tr:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dlg .biz-table td:first-child{grid-column:1/-1;font-weight:650}
+  #dlg .biz-table td:first-child small{font-weight:400}
+  #dlg .biz-table td[data-label]{font-variant-numeric:tabular-nums}
+  #dlg .order-process td:nth-child(2),#dlg .order-process td:nth-child(5){grid-column:1/-1}
+  #dlg .order-entry tbody tr:not([hidden]){grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr) auto;align-items:end}
+  #dlg .order-entry .mini{padding:8px 6px;font-size:.82rem}
+  #dlg .order-lines-heading{margin:16px 0 9px}
+  #dlg .order-lines-heading h3{margin:0}
+  #dlg .order-lines-heading button{display:none}
+  .order-line-footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:12px 0}
+  .order-line-footer button{min-height:44px}
+  .order-line-footer output{font-weight:650;color:var(--action-ink);overflow-wrap:anywhere}
+  #dlg .tablewrap:has(.order-detail,.order-process){margin-block:12px}
+}
+@media screen and (max-width:375px){
+  #dlg .order-entry tbody tr:not([hidden]){grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+  #dlg .order-entry td:last-child{grid-column:1/-1;justify-self:end}
+  .order-list td .mini{flex-basis:40%}
+}

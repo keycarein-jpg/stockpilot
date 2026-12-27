@@ -68,11 +68,14 @@ function viewerPage(){
  document.querySelector('#heading').textContent='Inventory · Read only';
  document.querySelector('#subtitle').textContent=companyName();
  const content=document.querySelector('#content');
- content.innerHTML='<section class="panel"><input id="viewerQuery" type="search" placeholder="Search product, SKU or tag" aria-label="Search inventory"><div class="tablewrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Product Tag</th><th>Color</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Incoming</th></tr></thead><tbody></tbody></table></div></section>';
+ content.innerHTML='<section class="panel viewer-list"><input id="viewerQuery" type="search" placeholder="Search product, SKU or tag" aria-label="Search inventory"><div class="tablewrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Product Tag</th><th>Color</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Incoming</th></tr></thead><tbody></tbody></table></div></section>';
  const fields=Object.keys(employeeFields).filter(k=>cloud.permissions?.includes(k));
  content.querySelector('thead tr').insertAdjacentHTML('beforeend',fields.map(k=>'<th>'+employeeFields[k]+'</th>').join(''));
  const input=content.querySelector('input');
- input.oninput=()=>{content.querySelector('tbody').innerHTML=data.products.filter(p=>[p.name,p.sku,p.productTag,p.color].join(' ').toLowerCase().includes(input.value.toLowerCase())).map(p=>`<tr><td>${productPhoto(p)} ${esc(p.name)}</td><td>${esc(p.sku)}</td><td>${esc(p.productTag||'—')}</td><td>${esc(p.color||'—')}</td><td>${fmt(p.stock)}</td><td>${fmt(committedQty(p))}</td><td><strong>${fmt(availableQty(p))}</strong></td><td>${fmt(incomingQty(p))}</td>${fields.map(k=>'<td>'+esc(String(p[k]??'—'))+'</td>').join('')}</tr>`).join('')||`<tr><td colspan="${8+fields.length}">No products found</td></tr>`};
+ const headers=[...content.querySelectorAll('thead th')].map(th=>th.textContent);
+ input.oninput=()=>{content.querySelector('tbody').innerHTML=data.products.filter(p=>[p.name,p.sku,p.productTag,p.color].join(' ').toLowerCase().includes(input.value.toLowerCase())).map(p=>`<tr><td>${productPhoto(p)} ${esc(p.name)}</td><td>${esc(p.sku)}</td><td>${esc(p.productTag||'—')}</td><td>${esc(p.color||'—')}</td><td>${fmt(p.stock)}</td><td>${fmt(committedQty(p))}</td><td><strong>${fmt(availableQty(p))}</strong></td><td>${fmt(incomingQty(p))}</td>${fields.map(k=>'<td>'+esc(String(p[k]??'—'))+'</td>').join('')}</tr>`).join('')||`<tr><td colspan="${8+fields.length}">No products found</td></tr>`;
+  for(const row of content.querySelectorAll('tbody tr'))for(const cell of row.cells)cell.dataset.label=headers[cell.cellIndex];
+ };
  input.oninput();
 }
 
@@ -81,27 +84,48 @@ function accessChoices(m){
  return Object.entries(employeeFields).map(([key,label])=>
   `<label><input type="checkbox" name="permission" value="${key}" ${m?.permissions?.includes(key)?'checked':''}> ${label}</label>`).join('');
 }
-function showLogin(lock,signup=false){
- lock.style.background='var(--bg,#f3f6fa)';
- lock.innerHTML=`<div style="width:min(92vw,410px);max-height:95dvh;overflow:auto">
- <form style="display:grid;gap:16px"><strong style="color:var(--blue)">StockPilot</strong>
- <h2 style="margin:0">${signup?'Create your account':'Log in to inventory'}</h2>
- <label class="field">Email<input required type="email" name="email" autocomplete="username" maxlength="254"></label>
- <label class="field">Password<input required type="password" name="password" autocomplete="${signup?'new':'current'}-password" minlength="${signup?15:1}" maxlength="128"></label>
- ${signup?'<small>Use at least 15 characters.</small><label class="field">Invitation or admin setup code<input required name="code" autocomplete="off" maxlength="256"></label>':''}
- <small role="alert"></small>
- <button class="primary">${signup?'Create account':'Log in'}</button>
- <button class="secondary" type="button">${signup?'Back to login':'Have an invite? Sign up'}</button></form></div>`;
- const form=lock.querySelector('form');
- form.querySelector('.secondary').onclick=()=>showLogin(lock,!signup);
+function showLogin(lock,signup=false,email=''){
+ lock.classList.add('auth-screen');
+ lock.removeAttribute('role');
+ lock.innerHTML=`<div class="auth-card">
+  <div class="auth-brand"><img src="/stock.svg" width="38" height="38" alt="">StockPilot</div>
+  <h1>${signup?'Activate an invitation':'Log in to inventory'}</h1>
+  <p>${signup?'For new team members with a code from their admin.':'Use your existing email and password on any device.'}</p>
+  <form>
+   <label class="field">Email<input required type="email" name="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="username" maxlength="254"></label>
+   <div class="field"><label for="accountPass">Password</label><div class="pass-entry">
+    <input id="accountPass" required type="password" name="password" autocomplete="${signup?'new':'current'}-password" minlength="${signup?15:1}" maxlength="128">
+    <button type="button" id="revealPass" aria-label="Show password" aria-controls="accountPass">Show</button>
+   </div>${signup?'<small>Use at least 15 characters.</small>':''}</div>
+   ${signup?'<label class="field">Invitation or admin setup code<input required name="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256"></label>':''}
+   <small role="alert"></small>
+   <button class="primary" type="submit">${signup?'Create account':'Log in'}</button>
+   <div class="login-switch"><span>${signup?'Already registered?':'First time here?'}</span><button type="button" id="switchLogin">${signup?'Back to login':'Sign up with invite'}</button></div>
+  </form>
+ </div>`;
+ const form=lock.querySelector('form'),pass=form.elements.password;
+ const toggle=form.querySelector('#revealPass'),change=form.querySelector('#switchLogin');
+ form.elements.email.value=email;
+ toggle.onclick=()=>{
+  const reveal=pass.type==='password';
+  pass.type=reveal?'text':'password';toggle.textContent=reveal?'Hide':'Show';
+  toggle.setAttribute('aria-label',toggle.textContent+' password');
+ };
+ change.onclick=()=>showLogin(lock,!signup,form.elements.email.value);
  form.onsubmit=async e=>{
   e.preventDefault();
-  const btn=form.querySelector('.primary');btn.disabled=true;
+  const btn=form.querySelector('.primary'),error=form.querySelector('[role=alert]');
+  if(btn.disabled)return;
+  const label=btn.textContent;
+  btn.disabled=change.disabled=true;btn.textContent=signup?'Creating account…':'Logging in…';error.textContent='';
   try{
    const r=await fetch('/api/auth/'+(signup?'signup':'login'),{method:'POST',headers:cloudHeaders({'Content-Type':'application/json'}),body:JSON.stringify(Object.fromEntries(new FormData(form)))});
    if(!r.ok)throw Error((await r.json()).error);
    location.replace('/?account=shared');
-  }catch(err){form.querySelector('[role=alert]').textContent=err.message;btn.disabled=false}
+  }catch(err){
+   error.textContent=err.message||'Check your connection and try again.';
+   btn.disabled=change.disabled=false;btn.textContent=label;
+  }
  };
 }
 function sessionControls(){

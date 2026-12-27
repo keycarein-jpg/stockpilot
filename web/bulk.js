@@ -76,7 +76,7 @@ function stageBulkTransaction(){
    checkWorkspace(staged);return {staged,batchId,lineCount,total,entries};
  }finally{data=original}
 }
-function commitBulk(){
+function commitBulk(reportError){
  stopCamera();
  try{
    const r=stageBulkTransaction();
@@ -91,7 +91,8 @@ function commitBulk(){
    warehouseDraft.po='';clearWarehouseReads();render();
    whFeedback(mode+' · '+fmt(r.total)+' units · '+r.batchId);
    toast('Recorded '+r.lineCount+' lines · '+r.batchId);whFocusInput();
- }catch(e){whFeedback(e.message,null,null,true);toast(e.message)}
+   return true;
+ }catch(e){whFeedback(e.message,null,null,true);if(reportError)reportError(e.message);else toast(e.message)}
 }
 function bulkCreateProducts(){
  modal('Bulk create products','<p>Copy rows from Excel or paste tab-separated values in this order. The first row may contain the headers.</p><p class="note"><strong>SKU · Product name · ASIN · Brand · Opening stock · Barcode · Category (optional) · Color (optional) · Product Tag Code (optional) · Stock Alert Qty (optional) · Main Image URL (optional) · Group (optional) · Box Number (optional)</strong></p><textarea name="rows" class="bulk-paste" rows="10" placeholder="SKU-001&#9;Product name&#9;B00EXAMPLE&#9;'+esc(accountBrand('KeyCare'))+'&#9;20&#9;0012345"></textarea><p class="note">SKU and product name are required. Empty brand becomes '+esc(accountBrand('Unassigned'))+', empty opening stock becomes zero, and empty barcode is generated automatically. Existing SKUs will not be overwritten.</p><button type="button" class="secondary" data-bulk="master-template">Download template</button>',fd=>{

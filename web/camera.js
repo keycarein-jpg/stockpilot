@@ -6,7 +6,7 @@ function stopCamera(){
  cameraToken++;
  clearTimeout(scanTimer);scanTimer=null;
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
- for(const area of document.querySelectorAll('#cameraArea,#itemArea')){
+ for(const area of document.querySelectorAll('#cameraArea,#itemArea,#lookupCamera')){
   area.hidden=true;
   const video=area.querySelector?.('video');
   if(video)video.srcObject=null;
@@ -52,13 +52,13 @@ function setupCameraControls(area,video,track,token){
  status.textContent='Starting camera…';
  return status;
 }
-async function startCamera(onCode=null,report=toast){
+async function startCamera(onCode=null,report=toast,region=null){
  stopCamera();
  if(!navigator.mediaDevices?.getUserMedia)return report('Open this page over HTTPS in your phone browser and allow camera access. You can also type or scan a code.');
  const token=cameraToken,state={};
  const dialog=document.querySelector('dialog[open]');
  const host=onCode?dialog||$('.wh-pack'):document;
- const area=host?.querySelector(onCode?'#itemArea':'#cameraArea'),video=area?.querySelector('video');
+ const area=region||host?.querySelector(onCode?'#itemArea':'#cameraArea'),video=area?.querySelector('video');
  if(!video||!area)return;
  const active=()=>token===cameraToken&&video.isConnected&&!document.hidden&&dialog===document.querySelector('dialog[open]')&&(!dialog||dialog.open);
  const fail=message=>{if(token===cameraToken){stopCamera();report(message)}};
