@@ -1,0 +1,95 @@
+/* Dashboard controls stay independent of the actions hidden on phones. */
+.ov-arrange-tools{display:none}
+html[data-page=dashboard] main>header{height:auto;flex-wrap:wrap;align-items:center;gap:10px}
+html[data-page=dashboard] main>header>div:first-child{flex:1 1 260px;min-width:0}
+html[data-page=dashboard] .ov-arrange-tools{display:block}
+#ovArrange{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px}
+#ovArrange svg{color:var(--action-ink)}
+.ov-wrap .ov-flow{grid-template-columns:minmax(0,1fr);gap:var(--ov-gap)}
+.ov-wrap .ov-flow>:is(div,section,p),.ov-flow>:is(.chart-row,.ov-activity-panel,.ov-brand-panel)>.panel{
+ min-width:0;margin:0
+}
+.ov-wrap .ov-flow>.ov-heading{margin:6px 0 -3px}
+.ov-wrap .ov-flow>.ov-heading:first-child{margin-top:0}
+.ov-flow>.ov-heading+.note{margin-top:-8px}
+.ov-flow :is(.ov-pair,.chart-row,.desk-stats)>:only-child{grid-column:1/-1}
+.ov-flow .desk-stats{grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+.ov-flow .ov-category-card .ov-categories{display:block;padding:0;border-top:none}
+@container (max-width:760px){
+ .ov-flow .desk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:700px){
+ html[data-page=dashboard] main>header>div:first-child{flex:1 1 165px}
+ html[data-page=dashboard] main>header{gap:6px;margin-bottom:10px}
+ html[data-page=dashboard] main>header h1{font-size:clamp(1rem,5.3vw,1.36rem);letter-spacing:-.035em}
+ #ovArrange{font-size:.875rem;padding:8px 11px;gap:5px}
+ .ov-wrap .ov-flow{gap:12px}
+}
+
+/* A compact sortable list makes a long dashboard fit in a single editor.
+   Only the middle of the dialog scrolls, keeping Save and Cancel in reach. */
+body:has(#overviewEditor[open]){overflow:hidden}
+#overviewEditor{
+ width:min(520px,94vw);max-width:100vw;height:min(760px,90vh);height:min(760px,90dvh);
+ max-height:100dvh;background:var(--surface);color:var(--ink);padding:0;overflow:hidden;
+ border-radius:18px;overscroll-behavior:contain
+}
+#overviewEditor[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#overviewEditor .oe-head{padding:16px 20px 13px;border-bottom:1px solid var(--line)}
+.oe-head>div,.oe-footer>div:last-child{display:flex;align-items:center;gap:10px}
+.oe-head>div{justify-content:space-between;flex-wrap:wrap;gap:0 8px}
+.oe-head h2{font-size:1.22rem;line-height:1.25;letter-spacing:-.03em;margin:0}
+.oe-head button{min-height:44px;padding-inline:2px}
+#overviewEditor #overviewHelp,.oe-info{font-size:.87rem;line-height:1.4;margin:0;color:var(--muted);overflow-wrap:anywhere}
+.oe-list{list-style:none;padding:10px 16px;margin:0;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);scroll-padding:10px;scrollbar-width:thin}
+#overviewEditor li{
+ display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;
+ align-items:center;min-height:56px;box-sizing:border-box;
+ padding:3px 4px 3px 0;background:var(--surface);
+ border:1px solid var(--line);border-radius:12px;color:var(--ink);
+ user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+.oe-list li+li{margin-top:7px}
+.oe-list li.oe-last{border-color:var(--action-border);background:var(--action-soft)}
+.oe-grip,#overviewEditor li button{
+ display:flex;align-items:center;justify-content:center;min-height:44px;
+ background:transparent;border:none;color:var(--muted);padding:0
+}
+.oe-grip{align-self:stretch;touch-action:none;cursor:grab}
+.oe-label{font-weight:600;font-size:.94rem;line-height:1.35;padding:6px 4px 6px 0;overflow-wrap:anywhere}
+#overviewEditor li button{color:var(--action-ink);touch-action:manipulation}
+#overviewEditor li button[aria-disabled=true]{opacity:.3;cursor:default}
+#overviewEditor li button[data-oe=down] svg{transform:rotate(180deg)}
+#overviewEditor button:focus-visible{outline:2px solid var(--action-ink);outline-offset:-3px}
+@media(hover:hover){
+ #overviewEditor li button[aria-disabled=false]:hover{background:var(--action-soft)}
+ .oe-list li{cursor:grab}
+}
+.oe-list.oe-drag{cursor:grabbing;overflow-anchor:none}
+#overviewEditor li.oe-moving{background:var(--action-soft);border:1.5px dashed var(--action-ink)}
+.oe-moving>*{visibility:hidden}
+#overviewEditor li.oe-ghost{
+ position:fixed;z-index:2;pointer-events:none;border-color:var(--action-ink);
+ box-shadow:0 6px 20px #142c5129;cursor:grabbing
+}
+.oe-ghost .oe-grip{color:var(--action-ink)}
+.oe-footer{padding:12px 20px 16px;border-top:1px solid var(--line)}
+.oe-info{margin-bottom:10px}
+.oe-footer>div:last-child{justify-content:flex-end}
+.oe-footer button{min-height:44px}
+@media(max-width:550px){
+ #overviewEditor{width:100%;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;border-radius:0;margin:0}
+ #overviewEditor .oe-head{padding:calc(8px + env(safe-area-inset-top)) 14px 12px}
+ .oe-head h2{font-size:1.09rem}
+ .oe-head button.inv-link{font-size:.85rem}
+ .oe-list{padding:9px 10px}
+ .oe-label{font-size:.9rem}
+ .oe-footer{padding:10px 14px calc(12px + env(safe-area-inset-bottom))}
+ .oe-footer button{flex:1;padding-inline:8px}
+}
+@media(max-height:490px){
+ #overviewEditor{height:100dvh}
+ #overviewEditor .oe-head,.oe-footer{padding:4px 12px}
+ #overviewEditor #overviewHelp{display:none}
+ .oe-info{font-size:.79rem;margin-bottom:3px}
+}

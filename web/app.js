@@ -94,14 +94,22 @@ function ovOrders(){
   }).join('');
 }
 document.addEventListener('change',e=>{
-  if(e.target.id!=='ov-period')return;
+  if(e.target.id!=='ov-period'&&!e.target.matches?.('[data-ov-period]'))return;
   overviewDays=Number(e.target.value);
-  $('#ov-orders').innerHTML=ovOrders();applyOverview();
+  for(const period of document.querySelectorAll('.ov-wrap :is(#ov-period,[data-ov-period])'))period.value=e.target.value;
+  // Keep the selected period, panel positions, sizes and focus intact.
+  const updates=document.createElement('template');
+  updates.innerHTML=ovOrders();
+  for(const next of updates.content.querySelectorAll('.ov-order')){
+    const panel=document.querySelector('.ov-wrap .ov-order[data-type="'+next.dataset.type+'"]');
+    if(panel)panel.replaceChildren(...next.childNodes);
+  }
+  for(const button of document.querySelectorAll('.ov-wrap [data-orders-pending]'))button.title='Open outstanding orders for the selected period';
 });
 const overviewPanels=[
  ['Stock overview','.ov-hero'],['Highest stock','.rank-all'],['Low stock','.rank-low'],
- ['Products','.ov-tile:nth-child(1)'],['Restock alerts','.ov-tile:nth-child(2)'],['Contacts','.ov-tile:nth-child(3)'],['Expenses','.ov-tile:nth-child(4)'],
- ['Sales orders','#ov-orders>[data-type=sales]'],['Purchase orders','#ov-orders>[data-type=purchase]'],
+ ['Products','.ov-tile[data-val=inventory]'],['Restock alerts','.ov-tile[data-val=alerts]'],['Contacts','.ov-tile[data-val=contacts]'],['Expenses','.ov-tile[data-val=expenses]'],
+ ['Sales orders','.ov-order[data-type=sales]'],['Purchase orders','.ov-order[data-type=purchase]'],
  ['Restock priorities','.ov-pair:not(#ov-orders):has(.ov-scroll)>section:first-child'],['Warehouse stock','.ov-pair:not(#ov-orders):has(.ov-scroll)>section:last-child'],
  ['Brands','.ov-brand-panel'],['Sales & coverage','.chart-row'],['Recent movements','.ov-activity-panel'],['Inventory snapshot','.ov-snapshot-panel']
 ];
@@ -135,7 +143,7 @@ function customizeOverview(){
  const html=overviewPanels.map(([name],i)=>'<label class="field">'+name+'<select name="panel'+i+'">'+[['normal','Default'],['small','Compact'],['wide','Large'],['hide','Hidden']].map(([v,t])=>'<option value="'+v+'" '+(sizes[i]===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label>').join('');
  const picker='<div class="stock-palette"><label for="stockTint">Available stock background</label><input id="stockTint" type="color" aria-label="Available stock background"><button type="button" id="stockDefault" class="inv-link">Default blue</button><div id="stockSample">Available stock</div></div>';
  let tint=stockPanelColor(sizes.stockColor);
- modal('Customize overview',picker+chartChoices(sizes)+'<button type="button" class="inv-link" id="resetPanels">Reset all to default</button><div class="fields" id="panelChoices">'+html+'</div>',fd=>{
+ modal('Customize overview',picker+chartChoices(sizes)+'<button type="button" class="inv-link" id="resetPanels">Reset sizes and chart</button><div class="fields" id="panelChoices">'+html+'</div>',fd=>{
   const next={stockColor:tint,chartData:fd.get('chartData'),chartStyle:fd.get('chartStyle'),chartCategory:fd.get('chartCategory')};overviewPanels.forEach((_,i)=>next[i]=fd.get('panel'+i));
   localStorage.setItem(scopedKey('stockpilot-panels'),JSON.stringify(next));render();
  },'Apply layout');

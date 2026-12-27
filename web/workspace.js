@@ -110,6 +110,7 @@ function paintWorkspace(s){
   }
   for(const el of document.querySelectorAll('.ov-wrap [data-orders-pending]'))el.title='Open outstanding orders for the selected period';
   if(!pageAllowed('sales')&&!pageAllowed('purchase'))$('#ov-period').closest('.ov-heading').hidden=true;
+  if(typeof setupOverviewLayout==='function')setupOverviewLayout();
  }
 }
 function paintBottom(){
