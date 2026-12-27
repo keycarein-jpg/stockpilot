@@ -662,3 +662,66 @@ th[aria-sort=ascending] .inv-sort-mark:before,th[aria-sort=descending] .inv-sort
   .inv-phone-metrics b{display:block}
   [data-page] .inv-phone-bar [data-inv=phone-tools]{padding-inline:7px}
 }
+
+/* On a phone, the whole row is a single target. Keep all actions inside the item. */
+.sp-thumbnail:empty{display:none}
+@media screen and (max-width:700px){
+ .inv-skim .inv-phone-row{padding:0}
+ .inv-skim .inv-phone-row:last-child{border-bottom:0}
+ .inv-skim .inv-phone-row-head{margin:0;min-width:0;cursor:pointer}
+ .inv-skim .inv-phone-row-head:active{background:var(--action-soft)}
+ .inv-skim .inv-phone-product{padding:11px 0;min-height:72px;gap:10px;grid-template-columns:48px minmax(0,1fr) auto}
+ .inv-skim button.inv-phone-product{grid-template-columns:48px minmax(0,1fr) auto 14px}
+ .inv-skim .inv-phone-product:is(:active,:focus-visible){background:var(--action-soft)}
+ .inv-skim .inv-phone-product :is(.product-photo,.producticon){width:48px;height:48px;object-fit:contain;border-radius:11px}
+ .inv-skim .product-photo{background:white;border:1px solid var(--line);padding:2px}
+ .inv-skim .inv-skim-name strong,.inv-skim .inv-skim-name small{
+   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+   word-break:normal;overflow-wrap:anywhere;line-height:1.32
+ }
+ .inv-skim .inv-skim-name small{margin-top:4px}
+ .inv-skim .inv-skim-name .inactive-mark{margin:0}
+ .inv-skim .inv-phone-available{font-size:.745rem;line-height:1.3;font-weight:550;max-width:12ch;text-align:right}
+ .inv-skim .inv-phone-available b{font-size:1.14rem;line-height:1.35;font-weight:700;letter-spacing:-.02em}
+ .inv-skim .inv-phone-available.green{color:var(--muted)}
+ .inv-skim .inv-phone-available.green b{color:var(--green)}
+ .inv-skim .inv-phone-available.orange{color:var(--orange)}
+ .inv-skim .inv-phone-available.red{color:var(--red)}
+ .inv-skim-next{color:var(--muted);opacity:.75}
+ .inv-skim label .pick-box{padding:0 4px}
+ #itemDetail .sp-main{padding-top:env(safe-area-inset-top)}
+ #itemDetail .sp-head .sp-buttons [data-item-action=close]{display:none}
+ #itemDetail .sp-head .sp-buttons button{padding-inline:12px}
+ #itemDetail .sp-head .sp-back{min-width:72px;font-size:.93rem}
+ #itemDetail .sp-product-title{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center;gap:12px;padding-block:6px}
+ #itemDetail .sp-product-title .sp-thumbnail :is(.product-photo,.producticon){width:54px;height:54px;object-fit:contain;border-radius:11px;margin:0}
+ #itemDetail .sp-product-title .product-photo{background:#fff;border:1px solid var(--line)}
+ #itemDetail .sp-product-title h2{line-height:1.3;font-weight:650}
+ #itemDetail .sp-product-title small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ #itemDetail .sp-body{min-height:0}
+ #itemDetail .sp-over{gap:16px}
+ #itemDetail .sp-over :is(.sp-identity,.sp-facts){padding:2px 3px 16px;border-bottom:1px solid var(--line)}
+ #itemDetail .sp-over :is(.sp-identity,.sp-facts) h3{font-size:1rem;margin-bottom:13px}
+ #itemDetail .sp-over dl{grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:11px 12px}
+ #itemDetail .sp-over dd{text-align:right}
+ #itemDetail .sp-box-entry{font-size:.91rem;overflow-wrap:anywhere}
+ #itemDetail .sp-box-entry+.sp-box-entry{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+ #itemDetail .sp-activity section{border:1px solid var(--line);padding:14px;border-radius:12px;margin-bottom:12px}
+ #itemDetail .sp-activity dl{display:grid;grid-template-columns:34% minmax(0,1fr);gap:9px;margin:0;font-size:.9rem}
+ #itemDetail .sp-activity dt{color:var(--muted)}
+ #itemDetail .sp-activity dd{margin:0;text-align:right;font-weight:550}
+ #itemDetail .sp-activity :is(dt,dd){overflow-wrap:anywhere}
+}
+@media screen and (max-width:360px){
+ .inv-skim .inv-phone-product{gap:7px;grid-template-columns:39px minmax(0,1fr) auto}
+ .inv-skim button.inv-phone-product{grid-template-columns:39px minmax(0,1fr) auto 12px}
+ .inv-skim .inv-phone-product :is(.product-photo,.producticon){width:39px;height:39px}
+ .inv-skim .inv-skim-name strong{font-size:.9rem}
+ .inv-skim .inv-phone-available{font-size:.72rem;max-width:11ch}
+ .inv-skim .inv-phone-row-head:has(.pick-box) .inv-phone-product{grid-template-columns:minmax(0,1fr) auto}
+ #itemDetail .sp-head .sp-buttons button{padding-inline:9px}
+}
+@media screen and (max-width:700px) and (max-height:450px){
+ #itemDetail .sp-main{overflow-y:auto}
+ #itemDetail .sp-body{flex:none;overflow:visible}
+}

@@ -436,7 +436,31 @@ function invChips(){
     }).join('')}
     <button class="inv-link" data-inv="clear">Clear all filters</button></div>`:'';
 }
+// The inventory list is for finding a product. Its entire row opens the
+// product sheet, or selects the SKU when bulk selection is active.
+function phoneProductRows(rows){
+ return '<div class="inv-phone-list inv-skim">'+rows.map(p=>{
+  const sku=esc(p.sku),qty=fmt(invAvailable(p)),state=p.active===false?'inactive':status(p);
+  const tone={out:'red',low:'orange',in:'green',inactive:''}[state];
+  const label={out:'Out of stock',low:'Low stock',in:'Available',inactive:'Inactive'}[state];
+  const description=[p.color,p.variantModel].filter(Boolean).map(esc);
+  const name=esc(p.name);
+  const title=`${productPhoto(p)}
+    <span class="inv-skim-name"><strong>${name}</strong><small>${sku}${description.length?' · '+description.join(' · '):''}</small></span>
+    <span class="inv-phone-available ${tone}"><b>${qty}</b>${label}</span>`;
+  const control=picking?
+    `<label class="inv-phone-row-head">
+      <span class="pick-box"><input type="checkbox" data-pick-sku="${sku}" aria-label="Select ${sku}" ${picked.has(p.sku)?'checked':''}></span>
+      <span class="inv-phone-product">${title}</span>
+    </label>`:
+    `<div class="inv-phone-row-head"><button type="button" class="inv-phone-product" data-open-item="${sku}" aria-haspopup="dialog" aria-label="${name} · ${sku}${description.length?' · '+description.join(' · '):''} · ${qty} available${state==='in'?'':' · '+label}">${title}
+      <svg class="inv-skim-next" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
+    </button></div>`;
+  return `<article class="inv-phone-row">${control}</article>`;
+ }).join('')+'</div>';
+}
 function phoneInventoryRows(rows,variants=false){
+  if(view==='inventory')return phoneProductRows(rows);
   const keys=variants?invCompactColumns:displayedInventoryColumns();
   const adjust=!picking&&(typeof canAction!=='function'||canAction('stock'));
   const edit=!picking&&(typeof canAction!=='function'||canAction('products'));
@@ -476,7 +500,7 @@ function invResults(rows){
   if(error)return `<div class="empty red" role="alert">${esc(error)}</div>`;
   const {mode,columns,detailed}=invLayout();
   if(mode==='variants')return familyView(rows);
-  if(mode!=='products'&&!columns.length)return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
+  if(mode!=='products'&&!columns.length&&!(inventoryPhone?.matches&&view==='inventory'&&mode==='table'&&!phoneWideTable))return '<div class="empty">All columns are hidden. <button class="inv-link" data-inv="defaults">Restore default columns</button></div>';
   if(!rows.length&&view==='alerts'&&!data.products.some(invNeedsStock))return '<div class="empty">No active products need restocking.</div>';
   if(!rows.length){
     const clear=inventoryPhone?.matches&&(phoneFilterCount()||invFilters.search)?'<button type="button" class="inv-link" data-inv="clear">Clear search and filters</button>':'';
@@ -1161,11 +1185,39 @@ function setItemActivity(skus,active){
   });
 }
 
+function productFactList(fields){
+ return '<dl>'+fields.map(([key,value])=>`<dt>${esc(key)}</dt><dd>${esc(value==null||value===''?'—':value)}</dd>`).join('')+'</dl>';
+}
+function phoneProductFacts(p){
+ const number=n=>n==null||n===''?'—':fmt(n);
+ const cover=coverage(p);
+ const sales=[
+  ['Monthly sales',number(p.monthlySales)],['Stock coverage',cover==null?(p.monthlySales===0?'No demand':'Not set'):cover.toFixed(2)+' months'],
+  ['Orders · 15 days',number(p.orders)],['Units · 15 days',number(p.units)],
+  ['Replenishment',p.lead==null?'—':fmt(p.lead)+(p.lead===1?' day':' days')],['Safety stock',number(p.safety)],
+  ['Buy Box',p.bb==null?'—':fmt(p.bb)+'%'],['Total views',number(p.views)],['Out-of-stock views',number(p.oosViews)]
+ ];
+ const boxes=(p.lots||[]).map(l=>{
+  const location=data.warehouses.find(w=>w.id===(l.warehouseId||'main'))?.name;
+  return `<div class="sp-box-entry"><strong>${esc(l.box||'Unlabelled box')} · ${fmt(l.qty)} units</strong>
+    <small>${esc([location,l.number?'Lot '+l.number:''].filter(Boolean).join(' · '))}</small>
+    ${l.barcode?`<small>Box barcode · ${esc(l.barcode)}</small>`:''}
+    ${l.lotBarcode?`<small>Lot barcode · ${esc(l.lotBarcode)}</small>`:''}</div>`;
+ }).join('');
+ return `<section class="sp-facts"><h3>Sales &amp; replenishment</h3>${productFactList(sales)}</section>
+  ${boxes?`<section class="sp-facts"><h3>Boxes &amp; lots</h3>${boxes}</section>`:''}`;
+}
 function itemOverview(p){
+ const phone=inventoryPhone?.matches;
  const fields=[['Item name',p.name],['Model',p.variantModel],['SKU',p.sku],['Product Tag',p.productTag],['Box Number',boxNumbers(p)],['Stock alert',fmt(reorder(p))+(p.stockAlert==null?' · Auto':' · Custom')],['Category',p.category],['Color',p.color],['Brand',p.brand],['ASIN',p.asin],['Barcode',p.barcode],['Channel',p.channel],['Selling price',money(p.salePrice)],['Cost price',money(p.costPrice)]];
  const pictures=[['Front',p.image],['Rear',p.rearImage],...(Array.isArray(p.otherImages)?p.otherImages:[]).map((src,i)=>['Other '+(i+1),src])];
  const upload=(slot,title,multi=false)=>`<label class="sp-upload">${title}<input type="file" data-slot="${slot}" accept="image/jpeg,image/png,image/webp" ${multi?'multiple':''}></label>`;
- return `<div class="sp-over"><section><h3>Primary Details</h3><dl>${fields.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'—')}</dd>`).join('')}</dl></section>
+ if(phone){
+  fields.splice(2,0,['Variation group',p.variantFamily]);
+  fields.splice(6,0,['Rack / bin',binLabel(p)]);
+ }
+ return `<div class="sp-over"><section class="sp-identity"><h3>${phone?'Product details':'Primary Details'}</h3>${productFactList(fields)}</section>
+ ${phone?phoneProductFacts(p):''}
  <section><div class="sp-media"><h3>Product images</h3><div class="sp-images">${pictures.map(([title,url],i)=>`<div><strong>${title}</strong>${(validPhotoLink(url)||(i===0&&linkedPhoto(url)))?`<img referrerpolicy="no-referrer" src="${esc(url)}" alt="${title}"><button class="inv-link" data-remove-photo="${i}">Remove</button>`:upload(i,'↑ Upload '+title)}</div>`).join('')}</div>
  ${upload('extra','↑ Upload or drop other images',true)}<small>15 images total · 5 MB each · PNG, JPG or WebP</small>
  ${hasProductPhoto(p)?`<div class="sp-square-export"><label>Square size <input type="number" aria-label="Main image size in pixels" min="1" max="2000" step="1" required value="2000"> px</label><button type="button" class="secondary" data-item-action="square">Download PNG</button><small role="status">2000 × 2000 px · White background</small></div>`:''}</div>
@@ -1176,6 +1228,9 @@ function itemActivityTable(p,tab){
  const columns=orders?['Date','Order','Type','Contact','Qty','Status']:['Date (IST)','Action','Change','Stock after','Location','Note'];
  const rows=orders?data.orders.flatMap(o=>o.lines.filter(l=>l.sku===p.sku).map(l=>[o.date,o.id,o.type,o.contactName,l.qty,orderStatus(o)])).reverse():
  data.moves.filter(m=>m.sku===p.sku).reverse().map(m=>[new Date(m.date).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}),m.type,(m.delta>0?'+':'')+m.delta,m.after,m.lot,m.note]);
+ if(inventoryPhone?.matches&&rows.length){
+  return '<div class="sp-activity">'+rows.map(row=>'<section>'+productFactList(columns.map((k,i)=>[k,row[i]]))+'</section>').join('')+'</div>';
+ }
  return rows.length?`<div class="tablewrap"><table><thead><tr>${columns.map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:`<p class="empty">${orders?'No purchase or sales orders':'No stock movements'} for this SKU.</p>`;
 }
 function openStockItem(sku){
@@ -1183,7 +1238,7 @@ function openStockItem(sku){
  const dialog=document.createElement('dialog');
  dialog.id='itemDetail';dialog.setAttribute('aria-label','Product details');
  dialog.innerHTML=`<div class="sp-layout"><section class="sp-side"><button class="sp-back secondary" data-item-action="close">Close product list</button><div class="sp-find"><select aria-label="Item status"><option value="all">All items</option><option value="active">Active items</option><option value="inactive">Inactive items</option></select><button class="primary" data-item-action="add" aria-label="Add product">＋</button><input type="search" placeholder="Search name, SKU or tag" aria-label="Search items"></div><div class="sp-list"></div></section>
- <section class="sp-main"><div class="sp-head"><button class="secondary sp-back" data-item-action="back">‹ Items</button><div><h2></h2><small></small></div><div class="sp-buttons"><button class="secondary" data-item-action="edit">Edit</button><button class="primary" data-item-action="adjust">Adjust Stock</button><button class="secondary" data-item-action="close" aria-label="Close product details">✕</button></div></div>
+ <section class="sp-main"><div class="sp-head"><button class="secondary sp-back" data-item-action="back">‹ Items</button><div class="sp-product-title"><span class="sp-thumbnail"></span><div><h2></h2><small></small></div></div><div class="sp-buttons"><button class="secondary" data-item-action="edit">Edit</button><button class="primary" data-item-action="adjust">Adjust Stock</button><button class="secondary" data-item-action="close" aria-label="Close product details">✕</button></div></div>
  <div class="sp-tabs">${['Overview','Transactions','History'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</div><div class="sp-body"></div></section></div>`;
  document.body.append(dialog);
  const el=s=>dialog.querySelector(s),list=el('.sp-list'),search=el('input'),state=el('select'),body=el('.sp-body');
@@ -1197,15 +1252,20 @@ function openStockItem(sku){
  }
  function paint(){
    const p=product();if(!p)return dialog.close();
+   const phone=inventoryPhone?.matches;
+   el('.sp-main .sp-back').textContent=phone?'‹ Back':'‹ Items';
+   el('.sp-thumbnail').innerHTML=phone?productPhoto(p):'';
    el('.sp-head h2').textContent=p.name;
-   el('.sp-head small').textContent=p.sku+' · '+(p.active===false?'Inactive':'Active');
+   el('.sp-head small').textContent=[p.sku,phone?p.color:'',p.active===false?'Inactive':phone?({in:'In stock',low:'Low stock',out:'Out of stock'}[status(p)]):'Active'].filter(Boolean).join(' · ');
    dialog.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
    body.innerHTML=tab==='Overview'?itemOverview(p):itemActivityTable(p,tab);body.scrollTop=0;
  }
  function refresh(){
    if(!dialog.open)return;
    if(product())state.value=product().active===false?'inactive':'active';
-   populate();paint();el('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+   if(inventoryPhone?.matches){dialog.classList.remove('show-items');list.replaceChildren()}
+   else populate();
+   paint();el('[aria-current=true]')?.scrollIntoView({block:'nearest'});
  }
  function changePhotos(fn){
    businessTransaction(d=>{const p=d.products.find(x=>x.sku===sku);fn(p);if([p.image,p.rearImage,...(p.otherImages||[])].filter(Boolean).length>15)throw Error('Maximum 15 images per item.')});
@@ -1231,7 +1291,8 @@ function openStockItem(sku){
  dialog.ondragover=e=>e.preventDefault();
  dialog.ondrop=e=>{e.preventDefault();if(e.target.closest('.sp-media'))upload([...e.dataTransfer.files],'extra')};
  dialog.oncancel=e=>{if(busy)e.preventDefault()};
- dialog.onclose=()=>dialog.remove();
+ inventoryPhone?.addEventListener?.('change',refresh);
+ dialog.onclose=()=>{inventoryPhone?.removeEventListener?.('change',refresh);dialog.remove()};
  search.oninput=state.onchange=populate;
  dialog.onclick=e=>{
    const b=e.target.closest('button');if(!b||busy)return;
@@ -1242,14 +1303,14 @@ function openStockItem(sku){
      const i=Number(removePhoto);changePhotos(p=>{if(i<2)p[i?'rearImage':'image']='';else p.otherImages.splice(i-2,1)});return;
    }
    if(itemAction==='square'){downloadSquarePhoto(product(),b);return}
-   if(itemAction==='back'){dialog.classList.add('show-items');search.focus();return}
+   if(itemAction==='back'){if(inventoryPhone?.matches)return dialog.close();dialog.classList.add('show-items');search.focus();return}
    if(itemAction==='close')return dialog.close();
    if(['edit','adjust','add'].includes(itemAction)){
      if(itemAction==='adjust')adjust(product());else productModal(itemAction==='edit'?product():undefined);
      $('#dlg').addEventListener('close',refresh,{once:true});
    }
  };
- dialog.showModal();refresh();el('.sp-buttons [data-item-action=close]').focus();
+ dialog.showModal();refresh();el(inventoryPhone?.matches?'.sp-main .sp-back':'.sp-buttons [data-item-action=close]').focus({preventScroll:true});
 }
 document.addEventListener('click',e=>{
  const target=e.target.closest('[data-open-item]');

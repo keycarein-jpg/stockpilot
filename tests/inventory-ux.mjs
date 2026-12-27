@@ -99,6 +99,15 @@ assert.equal(run("let opened;openStockItem=sku=>opened=sku;openInventoryResult('
 assert.equal(run('JSON.stringify(data)===snapshot'),true);
 console.log('Inventory navigation, user and company filter isolation, page selection, active alerts and filtered export passed.');
 
+// Check actual result rows, excluding hidden filter and column controls.
+const phoneRows=html=>[...html.matchAll(/<article\b[^>]*class="inv-phone-row"[^>]*>([\s\S]*?)<\/article>/g)].map(m=>m[1]);
+function compactProduct(row,sku){
+  assert.equal((row.match(/<button\b/g)||[]).length,1,'One tap target per product');
+  assert.ok(row.includes('data-open-item="'+sku+'"'));
+  assert.match(row,/<button\b[^>]*class="inv-phone-product"[^>]*>[\s\S]*?inv-phone-available[\s\S]*?<\/button>/);
+  assert.doesNotMatch(row,/inv-phone-(?:metrics|extra|tools)|<details\b|<input\b|data-act=|data-monthly=|On hand|Reserved|Incoming|\bASIN\b/);
+}
+
 for(const width of [320,390,430,700]){
   const phone=workspace('shared','phone-user',width).run;
   const compact=phone('inventory()');
@@ -109,7 +118,37 @@ for(const width of [320,390,430,700]){
   assert.match(compact,/data-inv="phone-table" aria-pressed="false">Full table/);
   assert.match(compact,/data-task="lookup" aria-label="Find product by barcode"/);
   assert.match(compact,/enterkeyhint="search"/);
-  assert.match(compact,/data-act="adjust" data-sku="SOLO"[^>]*>± Stock<\/button>\s*<details/);
+  const rows=phoneRows(compact);
+  assert.equal(rows.length,25);
+  compactProduct(rows[0],'SOLO');
+  // 10 on hand less 8 reserved. Incoming orders do not inflate availability.
+  assert.match(rows[0],/Case SOLO[\s\S]*?SOLO[\s\S]*?inv-phone-available[\s\S]*?>2<[\s\S]*?Low stock/);
+  assert.match(rows[1],/inv-phone-available[\s\S]*?>0<[\s\S]*?Out of stock/);
+  assert.match(rows[2],/Inactive/);
+  const sample=phoneRows(phone(`phoneInventoryRows([make('KEY"&1',12,{
+    name:'Cover <Red>',color:'Black & white',variantModel:'Type <A>',
+    image:'/api/images/00000000-0000-4000-8000-000000000000'
+  })])`))[0];
+  compactProduct(sample,'KEY&quot;&amp;1');
+  assert.match(sample,/<img\b[^>]*src="\/api\/images\//);
+  assert.match(sample,/Cover &lt;Red&gt;/);
+  assert.match(sample,/Black &amp; white/);
+  assert.match(sample,/Type &lt;A&gt;/);
+  assert.match(sample,/inv-phone-available[\s\S]*?>12<[\s\S]*?Available/);
+  assert.doesNotMatch(sample,/<Red>|<A>|KEY"&1/);
+  const overview=phone(`itemOverview(make('DETAIL',10,{
+    variantFamily:'Cases',variantModel:'A',monthlySales:5,orders:2,units:7,views:0,
+    lots:[{number:'LOT<3>',box:'Box 4',qty:4,barcode:'BOX123',lotBarcode:'L001',warehouseId:'main'}]
+  }))`);
+  for(const text of ['Product details','Cases','Rack / bin','Sales &amp; replenishment','2.00 months',
+    'Total views</dt><dd>0','Boxes &amp; lots','Box 4','LOT&lt;3&gt;','BOX123','L001','Stock on hand']){
+    assert.ok(overview.includes(text),'Product sheet includes '+text);
+  }
+  assert.doesNotMatch(overview,/LOT<3>/);
+  const transactions=phone(`itemActivityTable(data.products[0],'Transactions')`);
+  assert.match(transactions,/sp-activity[\s\S]*?sales[\s\S]*?Qty<\/dt><dd>10/);
+  assert.doesNotMatch(transactions,/<table\b/);
+  assert.match(phone(`itemActivityTable(data.products[0],'History')`),/No stock movements/);
   assert.equal(phone(`phoneSearchResult(inventoryRows(),'ex-1').sku`),'EX-1');
   assert.equal(phone(`phoneSearchResult(inventoryRows(),'ex-')`),null);
   assert.equal(phone(`phoneSearchResult([{sku:'A',barcode:'0012',lots:[]},{sku:'B',lots:[{barcode:'0012'}]}],'0012')`),null);
@@ -128,22 +167,29 @@ for(const width of [320,390,430,700]){
   assert.doesNotMatch(edit,/data-pe="single"|id="variantSwitch"/);
   assert.doesNotMatch(compact,/<table\b/);
   const detailed=phone(`Object.assign(invPrefs,{mode:'table',detailed:true,columns:['name','color','asin','monthlySales']});inventory()`);
-  const first=detailed.split('class="inv-phone-row"')[1].split('</article>')[0];
-  assert.match(first,/Case SOLO[\s\S]*?SOLO[\s\S]*?>2<\/b>Available/);
-  assert.match(first,/On hand <b>10<\/b>.*Reserved <b>8<\/b>.*Incoming <b>12<\/b>/);
-  assert.match(first,/class="inv-phone-extra"[\s\S]*?ASIN[\s\S]*?data-monthly="SOLO"/);
+  compactProduct(phoneRows(detailed)[0],'SOLO');
   assert.doesNotMatch(detailed,/<table\b/);
-  assert.match(phone("phoneWideTable=true;inventory()"),/Mobile list[\s\S]*?<table[\s\S]*?ASIN/);
-  assert.equal(phone("phoneWideTable=false;picking=true;(inventory().match(\/data-pick-sku=\/g)||[]).length"),25);
-  assert.match(phone('inventory()'),/<label class="inv-phone-row-head">[\s\S]*?data-pick-sku="SOLO"[\s\S]*?Case SOLO[\s\S]*?<\/label>/);
-  assert.doesNotMatch(phone('inventory()'),/data-act="adjust"/);
-  assert.equal(phone(`phoneSearchResult(inventoryRows(),'SOLO')`),null);
-  assert.match(phone("invPrefs.mode='variants';inventory()"),/class="inv-phone-list"[\s\S]*?FAMILY/);
-  assert.match(phone("go('alerts');inventory()"),/class="inv-phone-list"[\s\S]*?SOLO/);
+  assert.match(phone("phoneWideTable=true;inventory()"),/Mobile list[\s\S]*?<table[\s\S]*?ASIN[\s\S]*?data-monthly="SOLO"/);
+  assert.match(phone("invPrefs.columns=[];inventory()"),/Restore default columns/);
+  compactProduct(phoneRows(phone("phoneWideTable=false;inventory()"))[0],'SOLO');
+  const selected=phone("invPrefs.columns=[...invDefaultColumns];picking=true;picked.add('SOLO');inventory()");
+  assert.equal((selected.match(/data-pick-sku=/g)||[]).length,25);
+  const selectedRow=phoneRows(selected)[0];
+  assert.match(selectedRow,/<label class="inv-phone-row-head">[\s\S]*?data-pick-sku="SOLO"[^>]*checked[\s\S]*?Case SOLO[\s\S]*?<\/label>/);
+  assert.doesNotMatch(selectedRow,/data-open-item|data-act=|<button\b/);
+  assert.match(phone("phoneWideTable=true;inventory()"),/data-pick-sku="SOLO"[^>]*checked/);
+  assert.match(phone("phoneWideTable=false;inventoryPage=2;inventory()"),/1 on other pages/);
+  assert.match(phoneRows(phone('inventoryPage=1;inventory()'))[0],/data-pick-sku="SOLO"[^>]*checked/);
+  assert.equal(phone("phoneSearchResult(inventoryRows(),'SOLO')"),null);
+  const variants=phone("picking=false;picked.clear();invPrefs.mode='variants';inventory()");
+  compactProduct(phoneRows(variants)[0],'FAMILY');
+  const alertRow=phoneRows(phone("go('alerts');inventory()"))[0];
+  assert.match(alertRow,/On hand <b>10<\/b>.*Reserved <b>8<\/b>.*Incoming <b>12<\/b>/);
+  assert.match(alertRow,/data-act="adjust" data-sku="SOLO"[^>]*>± Stock<\/button>\s*<details/);
   phone("globalThis.canAction=()=>false");
   assert.doesNotMatch(phone("inventory()"),/data-act="adjust"|data-act="edit"/);
   assert.match(phone("peRow('Black','Color',{})"),/name="v_stock"[^>]*inputmode="numeric"[^>]*readonly/);
   assert.equal(phone('JSON.stringify(data)===snapshot'),true);
 }
 assert.doesNotMatch(workspace('shared','desktop',701).run('inventory()'),/class="inv-phone-list"|data-task="lookup"/);
-console.log('Mobile search-first controls, compact and custom lists, selection, alerts and full table passed.');
+console.log('Phone list tap targets, stock counts, escaped labels, selection, alerts and custom full table passed.');
