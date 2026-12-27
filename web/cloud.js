@@ -43,7 +43,13 @@ async function writePending(){
           body:JSON.stringify({account:selectedAccount,revision:cloud.revision,data:snapshot})
         });
         const j=await r.json();
-        if(r.status===401||r.status===403){location.reload();return}
+        if(r.status===401||r.status===403){
+          cloud.pending=null;
+          cloud.blocked=true;
+          if(j.permission)alert(j.error+' Reloading the latest saved records.');
+          cloud.writing=false;
+          location.reload();return;
+        }
         if(r.status===409){
           cloud.blocked=true;
           cloud.pending??=snapshot;
@@ -93,11 +99,16 @@ async function initializeCloud(){
     if(!response.ok)throw Error('Cloud inaccessible');
     const result=await response.json();
     cloud.permissions=result.permissions||[];
+    cloud.supplyOrders=result.supplyOrders||[];
+    cloud.actorName=result.actorName||result.role;
+    cloud.department=typeof staffDepartment==='function'?staffDepartment(cloud.permissions):'general';
     cloud.localSession=result.localSession;
     if(cloud.localSession)sessionControls();
     cloud.role=result.role||'owner';
     document.documentElement.dataset.role=cloud.role;
     activateAccount(result);
+    cloud.cacheScope=result.cacheScope;
+    if(typeof installPermissions==='function')installPermissions();
     cloud.revision=result.revision;
     const cached=!cloud.localSession&&cloud.role==='owner'?cachedWorkspace():null;
     if(result.data){
@@ -112,7 +123,7 @@ async function initializeCloud(){
     }else if(cached){
       data=loadRecords(cached);
     }else if(!isMainAccount||cloud.role!=='owner'){
-      data=loadRecords({demo:false,products:[],moves:[],appearance:accountAppearance()});
+      data=loadRecords({demo:false,products:[],moves:[],...(cloud.role==='manager'&&cloud.permissions.some(k=>k.startsWith('dept:'))?{}:{appearance:accountAppearance()})});
     }
     Object.assign(invPrefs,readInventoryPrefs());
     if(typeof pageSize==="function")inventoryLimit=pageSize();

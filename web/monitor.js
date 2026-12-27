@@ -1,6 +1,7 @@
 function stockPlan(d,horizon=30){
  const pending=new Map();
- for(const order of d.orders||[]){
+ const extra=typeof cloud!=='undefined'&&typeof data!=='undefined'&&d===data?cloud.supplyOrders||[]:[];
+ for(const order of [...(d.orders||[]),...extra]){
   if(order.cancelled)continue;
   for(const l of order.lines){
    const q=pending.get(l.sku)||{incoming:0,committed:0};
@@ -26,22 +27,38 @@ function monitorPage(){
  <label class="field">Show<select id="planFilter"><option>All active SKUs</option><option>Purchase suggestions</option><option>Out / committed</option><option>Low stock</option><option>Due soon</option><option>Check sales</option><option>Healthy</option></select></label>
  <label class="field">Target cover<select id="planDays"><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option></select></label>
  <label class="field">Search<input id="planSearch" placeholder="SKU, product, tag or brand"></label></div>
- <div id="planTable" class="tablewrap"></div>
- <p class="note">Available = on hand − open sales. Suggested units cover lead time plus target days and safety stock, less available units and open purchases. Check incoming delivery dates before ordering. A dash means no positive sales rate. Check sales includes items with missing or zero demand.</p>
+ ${typeof canAction==='function'&&!canAction('purchase')?'':'<div id="poControls"><button type="button" class="secondary" id="planSelectAll">Select suggested items</button><button type="button" class="primary" id="planDraft" disabled>Draft purchase order</button><span class="note">Review supplier, warehouse and quantities before creating the order.</span></div>'}
+ <div id="planTable"  class="tablewrap"></div>
+ <p class="note">Available is on hand less open sales, floored at zero. Shortfalls still count towards purchasing. Suggested units cover lead time plus target days and safety stock, less available units and open purchases. Check incoming delivery dates before ordering. A dash means no positive sales rate. Check sales includes items with missing or zero demand.</p>
  <details><summary>How monitoring works</summary><p>Rules recalculate after stock changes. Demand uses monthly sales or the last 15 days of units when monthly sales are blank. Forecasts assume a steady rate. Due soon means coverage is within lead time plus seven days. Inactive SKUs are excluded. No orders or stock changes are made automatically.</p></details>
  <button class="secondary" data-act="view" data-val="purchase">Review purchase orders</button></section>`;
 }
 function setupMonitor(){
  setupStockChat();
- const headers=['SKU','Product','Product Tag','Status','On hand','Committed','Incoming','Alert at','Cover (days)','Suggested buy','30d demand','60d demand','90d demand'];
+ const headers=['SKU','Product','Product Tag','Status','On hand','Reserved','Available','Incoming','Alert at','Cover (days)','Suggested buy','30d demand','60d demand','90d demand'];
  let values=[];
  const draw=()=>{
   const query=$('#planSearch').value.toLowerCase().trim(),filter=$('#planFilter').value;
   const rows=stockPlan(data,+$('#planDays').value);
   const selected=rows.filter(r=>(filter==='All active SKUs'||filter===r.state||(filter==='Purchase suggestions'&&r.buy))&&[r.p.sku,r.p.productTag,r.p.name,r.p.brand].join(' ').toLowerCase().includes(query));
   $('#planBrief').textContent=rows.filter(r=>r.free<=0).length+' unavailable · '+rows.filter(r=>r.state==='Low stock').length+' low · '+rows.filter(r=>r.buy).length+' purchase suggestions · '+selected.length+' shown';
-  values=selected.map(r=>[r.p.sku,r.p.name,r.p.productTag||'',r.state,r.p.stock,r.committed,r.incoming,r.threshold,r.days??'—',r.rate?r.buy:'—',...[30,60,90].map(n=>r.rate?Math.ceil(n*r.rate):'—')]);
-  $('#planTable').innerHTML=values.length?'<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+values.map(row=>'<tr>'+row.map((x,i)=>'<td class="'+(i===9&&x>0?'orange':'')+'">'+(i===0?'<button class="inv-link" data-open-item="'+esc(x)+'">'+esc(x)+'</button>':esc(String(x)))+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<p>No matching products.</p>';
+  values=selected.map(r=>[r.p.sku,r.p.name,r.p.productTag||'',r.state,r.p.stock,r.committed,Math.max(0,r.free),r.incoming,r.threshold,r.days??'—',r.rate?r.buy:'—',...[30,60,90].map(n=>r.rate?Math.ceil(n*r.rate):'—')]);
+  const draft=$('#planDraft'),all=$('#planSelectAll');
+  const choice=(r,i)=>draft?'<td>'+(r.buy>0?'<input type="checkbox" data-plan-row="'+i+'" aria-label="Select '+esc(r.p.sku)+' for purchase">':'')+'</td>':'';
+  $('#planTable').innerHTML=values.length?'<table><thead><tr>'+(draft?'<th>Buy</th>':'')+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+values.map((row,n)=>'<tr>'+choice(selected[n],n)+row.map((x,i)=>'<td class="'+(i===10&&x>0?'orange':'')+'">'+(i===0?'<button class="inv-link" data-open-item="'+esc(x)+'">'+esc(x)+'</button>':esc(String(x)))+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<p>No matching products.</p>';
+  if(draft){
+   const boxes=[...document.querySelectorAll('[data-plan-row]')];
+   const picked=()=>boxes.filter(box=>box.checked).map(box=>selected[Number(box.dataset.planRow)]);
+   const update=()=>{
+    const count=picked().length;
+    draft.disabled=!count;draft.textContent='Draft purchase order'+(count?' ('+fmt(count)+')':'');
+    all.disabled=!boxes.length;all.textContent=count&&count===boxes.length?'Clear selection':'Select suggested items';
+   };
+   $('#planTable').onchange=update;
+   all.onclick=()=>{const yes=boxes.some(b=>!b.checked);for(const box of boxes)box.checked=yes;update()};
+   draft.onclick=()=>openPlannedOrder(picked(),Number($('#planDays').value));
+   update();
+  }
   $('#planExport').disabled=!values.length;
  };
  for(const id of ['planFilter','planSearch','planDays'])$('#'+id).oninput=draw;
@@ -103,7 +120,7 @@ function askStock(d,question,prior='',now=new Date()){
  if(grouped){
   const groups=new Map(),k=q.includes('brand')?'brand':q.includes('tag')?'productTag':'category';
   for(const {p} of list){const key=p[k]||'Unassigned';groups.set(key,(groups.get(key)||0)+p.stock)}
-  return reply(label+'\n'+lines([...groups].sort((a,b)=>b[1]-a[1]),([key,n])=>key+' · '+fmt(n)+' units'));
+  return reply(label+' · On hand\n'+lines([...groups].sort((a,b)=>b[1]-a[1]),([key,n])=>key+' · '+fmt(n)+' units'));
  }
  if(has(/\b(value|valuation)\b/))return reply(label+' · Cost '+money(sum(list,r=>r.p.stock*(r.p.costPrice||0)))+' · Selling value '+money(sum(list,r=>r.p.stock*(r.p.salePrice||0)))+'. Missing prices count as zero.',sku);
  if(sku&&!out&&!low&&!order&&!days){
@@ -112,13 +129,13 @@ function askStock(d,question,prior='',now=new Date()){
   return reply(p.name+' · '+sku+'\nOn hand '+p.stock+' · Committed '+r.committed+' · Free '+Math.max(0,r.free)+' · Incoming '+r.incoming+'\nAlert at '+r.threshold+' · Cover '+(r.days==null?'unknown':r.days+' days')+' · Monthly sales '+(p.monthlySales??'unknown')+'\nLocation '+(where.join(', ')||'—')+' · Box '+(boxNumbers(p)||'—')+' · Barcode '+(p.barcode||'—')+'\nCost '+money(p.costPrice||0)+' · Selling price '+money(p.salePrice||0),sku);
  }
  if(order||out||low||days||has(/\b(highest|lowest|top|zyada|jyada)\b/)){
-  const selected=list.filter(r=>order?r.buy>0:out?r.p.stock===0:days?r.days!==null&&r.days<=+days[1]:low?r.p.stock>0&&r.p.stock<=r.threshold:true);
-  if(!order)selected.sort((a,b)=>(low||q.includes('lowest')?1:-1)*(a.p.stock-b.p.stock));
+  const selected=list.filter(r=>order?r.buy>0:out?r.free<=0:days?r.days!==null&&r.days<=+days[1]:low?r.free>0&&r.free<=r.threshold:true);
+  if(!order)selected.sort((a,b)=>(low||q.includes('lowest')?1:-1)*(a.free-b.free));
   const title=order?'Suggested buy · 30 days':out?'Out of stock':days?'Cover ≤ '+days[1]+' days':low?'Low stock':'Stock ranking';
-  return reply(title+' · '+selected.length+' SKUs\n'+lines(selected,r=>r.p.sku+' · '+(order?'Buy '+r.buy+' · Incoming '+r.incoming:days?r.days+' days':r.p.stock+' units'))+(order&&list.some(r=>!r.rate)?'\nZero or missing demand needs manual review.':''),sku);
+  return reply(title+' · '+selected.length+' SKUs\n'+lines(selected,r=>r.p.sku+' · '+(order?'Buy '+r.buy+' · Incoming '+r.incoming:days?r.days+' days':Math.max(0,r.free)+' available'))+(order&&list.some(r=>!r.rate)?'\nZero or missing demand needs manual review.':''),sku);
  }
  if(!has(/stock|qty|quantity|units|total|available|incoming|reserved|committed|sku/)&&list===rows)return reply(help);
- return reply(label+'\nOn hand '+fmt(sum(list,r=>r.p.stock))+' · Committed '+fmt(sum(list,r=>r.committed))+' · Free '+fmt(sum(list,r=>Math.max(0,r.free)))+' · Incoming '+fmt(sum(list,r=>r.incoming))+'\nLow stock '+list.filter(r=>r.p.stock>0&&r.p.stock<=r.threshold).length+' · Out of stock '+list.filter(r=>!r.p.stock).length+(list!==rows?'\n'+lines(list,r=>r.p.sku+' · '+r.p.stock+' units'):''));
+ return reply(label+'\nOn hand '+fmt(sum(list,r=>r.p.stock))+' · Committed '+fmt(sum(list,r=>r.committed))+' · Free '+fmt(sum(list,r=>Math.max(0,r.free)))+' · Incoming '+fmt(sum(list,r=>r.incoming))+'\nLow stock '+list.filter(r=>r.free>0&&r.free<=r.threshold).length+' · Out of stock '+list.filter(r=>r.free<=0).length+(list!==rows?'\n'+lines(list,r=>r.p.sku+' · '+Math.max(0,r.free)+' available'):''));
 }
 function setupStockChat(){
  const log=$('#stockLog'),form=$('#stockAsk'),input=form.querySelector('input');
@@ -134,4 +151,34 @@ function setupStockChat(){
  form.onsubmit=e=>{e.preventDefault();send(input.value)};
  for(const button of document.querySelectorAll('.stock-prompts button'))button.onclick=()=>send(button.textContent);
  $('#chatClear').onclick=clear;clear();
+}
+
+// The normal PO form remains the single path to saving and reserving an order.
+function openPlannedOrder(chosen,horizon){
+ if(typeof canAction==='function'&&!canAction('purchase'))return toast('Purchase access required.');
+ if(!chosen.length)return;
+ const suggestions=new Map(stockPlan(data,horizon).map(r=>[r.p.sku,r]));
+ const rows=chosen.map(r=>suggestions.get(r.p.sku));
+ if(rows.some(r=>!r||!Number.isSafeInteger(r.buy)||r.buy<=0))return toast('Plan changed. Refresh the suggestions before ordering.');
+ if(!data.contacts.some(c=>['Both','Supplier'].includes(c.type))){
+  if(typeof canAction==='function'&&!canAction('contacts'))return toast('Ask an administrator to add a supplier first.');
+  toast('Add a supplier, then reopen your purchase suggestions.');go('contacts');return;
+ }
+ orderModal('purchase');
+ const body=$('#orderLines'),form=$('#form');
+ if(!body||!$('#dlg').open)return;
+ $('#modalTitle').textContent='Review suggested purchase';
+ $('#save').textContent='Create purchase order';
+ const vendor=form.elements.namedItem('contact');
+ vendor.insertAdjacentHTML('afterbegin','<option value="">Choose supplier</option>');vendor.value='';
+ form.elements.namedItem('notes').value='Replenishment plan · '+horizon+' days of cover';
+ for(let i=1;i<rows.length;i++)body.insertAdjacentHTML('beforeend',orderLineMarkup('purchase'));
+ const lines=body.querySelectorAll('tr');
+ rows.forEach(({p,buy},i)=>{
+  const line=lines[i];
+  line.querySelector('[data-order-product]').value=p.sku;
+  line.querySelector('input[name^="qty_"]').value=buy;
+  line.querySelector('[data-price]').value=p.costPrice||0;
+ });
+ vendor.focus();
 }

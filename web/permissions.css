@@ -1,0 +1,26 @@
+#teamPanel .staff-scope{display:grid;gap:12px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+#teamPanel .staff-scope[hidden],#teamPanel .team-choices[hidden]{display:none}
+#teamPanel .staff-scope .note{margin:0;line-height:1.5;font-size:.875rem}
+.staff-tools{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
+.staff-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px}
+.staff-checks label{display:flex;align-items:center;gap:9px;font-size:.875rem;font-weight:500;line-height:1.35;border:1px solid var(--line);background:var(--surface);padding:10px;border-radius:9px;cursor:pointer}
+.staff-checks label:has(:checked){background:var(--action-soft);border-color:var(--action-border)}
+.staff-checks label:has(:disabled){opacity:.64;cursor:default}
+.staff-checks input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--blue)}
+.staff-hint{color:var(--muted);font-size:.875rem;line-height:1.5}
+.staff-hint:empty{display:none}
+#teamPanel .team-line>div{overflow-wrap:anywhere;max-width:100%}
+[data-no-access],html[data-role=manager] :is([data-act=restore],[data-act=clear-demo],[data-business=precloud-backup]),
+html[data-scoped] [data-act=backup],
+html[data-denied~=settings] #appearanceLink,
+html[data-denied~=products] :is(#addBtn,#quickEdit,#setSkuAlerts,[data-act=edit],[data-item-action=edit],[data-item-action=add],[data-pick-action=activate],[data-pick-action=deactivate],[data-pick-action=delete],[data-pick-action=group],[data-pick-action=remove],[data-hub=new],[data-bulk=master],[data-act=delete],#bulkHub section:has([data-hub=import])),
+html[data-denied~=stock] :is(#physicalCount,#scanBtn,[data-act=adjust]:not(.short-stock),[data-item-action=adjust],[data-pick-action=delete],[data-act=delete],[data-business=transfer-new],[data-business=order-fulfill],[data-business=order-return],[data-items],[data-receive],[data-hub=scan],#bulkHub section:has([data-hub=receive])),
+html[data-denied~=warehouses] :is([data-business=wh-new],[data-business=wh-edit]),
+html[data-denied~=images] :is(#productFile,.sp-upload,[data-remove-photo],[data-business=remove-image],#bulkHub section:has([data-hub=images])),
+html[data-denied~=reports] :is([data-act=export],[data-act=export-moves],[data-pick-action=export],[data-act=backup],#planExport,#opsExport,#bulkHub section:has([data-hub=products])),
+html[data-denied~=products][data-denied~=stock][data-denied~=reports] #bulkHubBtn{display:none!important}
+html[data-denied~=products] [data-monthly]{background:transparent;border-color:transparent;cursor:default}
+html[data-denied~=stock] .product-editor [name=stock]{background:var(--bg)}
+
+html[data-denied~=purchase] :is(#planDraft,#planSelectAll),
+html[data-denied~=reports] :is([data-inv="export-alerts"],[data-brand-download],#stockClosing){display:none!important}

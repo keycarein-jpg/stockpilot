@@ -9,7 +9,7 @@ This release changes authentication. Stage it before replacing a running install
 5. Under Settings → Users & Roles add an employee and select companies. Deliver the single-use code privately to the invited email address. It expires after 24 hours. No email is sent automatically. Existing platform-only employees need new invites for local accounts. Review outstanding approvals before revoking or changing access as pending requests are removed.
 6. Keep STOCK_TRUST_PLATFORM unset for standalone hosting. The optional legacy mode is only for a verified gateway that strips incoming identity headers and injects authenticated identity itself. Never enable it on a directly reachable worker. Use trusted edge rate limits on auth paths and strip untrusted CF-Connecting-IP headers.
 
-The admin manages access, companies, approvals and scheduled reports. Managers can read and edit all records in their assigned companies, with a separate image upload switch. Viewers have read-only product access with independent selling price, cost, barcode, category and box number switches. Manager edit access is broad, including financial records. Permissions and company membership are checked on the server. Changing access invalidates local sessions. Sessions expire after eight hours. Existing downloads and previously cached records cannot be recalled. Use separate browser profiles on shared devices and clear legacy local data after backing up unsynced changes.
+The admin manages access, companies, approvals and scheduled reports. Managers can be assigned a department and specific permissions in their assigned companies. Viewers have read-only product access with independent selling price, cost, barcode, category and box number switches. Permissions and company membership are checked on the server. Changing access invalidates local sessions. Sessions expire after eight hours. Existing downloads and previously cached records cannot be recalled. Use separate browser profiles on shared devices and clear legacy local data after backing up unsynced changes.
 
 For employee password loss revoke and reinvite. Admin recovery requires a trusted database operator to remove the admin sessions and corresponding login row, preserving the owner and inventory, then repeat setup. There is no self-service email reset or MFA.
 
@@ -31,3 +31,17 @@ random per-account salt to store a verifier. Treat the browser-derived value
 as a password. Never log request bodies. The UI checks password length before
 derivation. The server can check only the derived format. Do not interchange
 the standard and Cloudflare login tables. Test the built client and Worker together.
+
+
+## Employee permissions
+
+Under **Settings → Users & Roles**, choose a Viewer or Manager and the companies they can access. For managers, choose a home dashboard, optionally apply **Use suggested access**, then review each grant. Changing the dashboard alone leaves the grants unchanged. **Clear all** allows managers to read core inventory. For limited product visibility, use Viewer instead.
+
+- All managers see product details including prices, locations, stock movements and related notes. Notes and movement references may include names or order references. Warehouse staff can see quantities committed to orders even without order access.
+- Product editing controls catalogue fields, pricing and stock thresholds. Image changes need product editing and the separate image grant. Stock access covers adjustments, scanning, lots, holds, transfers and counting. Warehouse setup is separate.
+- With Purchase or Sales access, a manager can see and create the corresponding orders and cancel unprocessed orders. Receiving, dispatch, packing and linked returns also require Stock access. Each order module supplies the matching contact names and IDs. The Contacts grant adds access to the full address book and allows changes.
+- Expenses are a separate grant. Reports exposes report and export tools for records visible to that employee. Exports run in the browser. Hiding those tools cannot prevent copying records the employee can already view. Company appearance is separate from administrator-only access management, approvals and weekly scheduling.
+- Existing managers retain their previous permissions until an administrator saves the new access form. Existing viewer restrictions still apply. No new database migration is needed. A department marker and selected modules are stored in the existing permissions JSON.
+- The Worker checks the submitted changes against the saved revision, restores excluded records from that revision and rechecks member and company scope when posting or approving. Access changes invalidate sessions and pending proposals. Use an administrator account for whole-company backups and restores.
+
+Run `node tests/permissions.mjs` for a local test of restricted reads, write checks, membership changes and approval.

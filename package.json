@@ -11,6 +11,8 @@
   "migrate": "wrangler d1 migrations apply DB --remote"
  },
  "devDependencies": {
+  "@zxing/library": "0.21.3",
+  "esbuild": "0.28.2",
   "wrangler": "^4.45.0"
  }
 }

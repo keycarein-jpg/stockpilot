@@ -10,12 +10,12 @@ function markUpload(d,type,rows){
  d.lastUpload={id:crypto.randomUUID(),type};
 }
 function opsReports(d,days,now=Date.now()){
- const last=new Map(),first=new Map(),purchases=[];
+ const last=new Map(),first=new Map(),purchases=[],reversed=new Set(d.moves.filter(m=>m.reversalOf).map(m=>m.reversalOf));
  for(const m of d.moves){
   const t=Date.parse(m.date);
   if(!Number.isFinite(t))continue;
   first.set(m.sku,Math.min(first.get(m.sku)??Infinity,t));
-  if(m.delta<0&&m.type==='Stock out')last.set(m.sku,Math.max(last.get(m.sku)||0,t));
+  if(m.delta<0&&m.type==='Stock out'&&!reversed.has(m.moveId))last.set(m.sku,Math.max(last.get(m.sku)||0,t));
  }
  for(const o of d.orders){
   if(o.type!=='purchase')continue;
@@ -30,13 +30,23 @@ function opsReports(d,days,now=Date.now()){
  return {aging,valuation,purchases:purchases.sort((a,b)=>String(b[0]).localeCompare(String(a[0])))};
 }
 const opsLabels={warehouse:'Rack & bin',holds:'Damage & returns',packing:'Verify packing',aging:'Dead stock',valuation:'Valuation',purchases:'Supplier history',history:'Audit & backups',install:'Mobile app'};
+function whOpsAccess(tab){
+ const action=key=>typeof canAction!=='function'||canAction(key);
+ if(tab==='history')return cloud.role==='owner';
+ if(tab==='install')return true;
+ if(tab==='warehouse'||tab==='holds')return action('stock');
+ if(tab==='packing')return action('stock')&&action('sales')&&(typeof canPage!=='function'||canPage('packing'));
+ if(tab==='purchases')return action('purchase')&&action('reports');
+ return (tab==='aging'||tab==='valuation')&&action('reports');
+}
 function operationsPage(){
- return '<section class="panel" style="padding:18px"><div class="actions" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px">'+Object.entries(opsLabels).filter(([k])=>k!=='history'||cloud.role==='owner').map(([k,n])=>'<button class="secondary" data-ops="'+k+'">'+n+'</button>').join('')+'</div><div id="opsBody"></div></section>';
+ return '<section class="panel" style="padding:18px"><div class="actions" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px">'+Object.entries(opsLabels).filter(([k])=>whOpsAccess(k)).map(([k,n])=>'<button class="secondary" data-ops="'+k+'">'+n+'</button>').join('')+'</div><div id="opsBody"></div></section>';
 }
 function opsTable(headers,rows){
  return '<div class="tablewrap" style="max-height:55vh"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v??''))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(rows.length?'':'<p>No matching records.</p>');
 }
 function holdUnits(sku,token,qty,kind,reason){
+ whRequire('stock');
  if(!Number.isSafeInteger(qty)||qty<1)throw Error('Enter a positive whole number.');
  businessTransaction(d=>{
   const p=d.products.find(x=>x.sku===sku);
@@ -48,16 +58,18 @@ function holdUnits(sku,token,qty,kind,reason){
  });
 }
 function resolveHold(id,release){
+ whRequire('stock');
  businessTransaction(d=>{
   const h=d.holds.find(x=>x.id===id&&!x.resolved),p=h&&d.products.find(x=>x.sku===h.sku);
   if(!p)throw Error('Hold or product unavailable.');
   if(release){moveStock(p,whToken(h.warehouse),'Stock in',h.qty,h.reason);d.moves.at(-1).type='Released hold'}
   else log(p,p.stock,'Write-off',h.qty+' held units · '+h.reason);
-  h.resolved=release?'Released':'Written off';
+  h.resolved=release?'Released':'Written off';h.resolvedAt=new Date().toISOString();
+  Object.assign(d.moves.at(-1),{holdId:id,actor:whActor()});
  });
 }
 function opsWarehouse(body,holds){
- body.innerHTML='<h2>'+opsLabels[holds?'holds':'warehouse']+'</h2><p>'+(holds?'Move existing stock out of saleable units for inspection. Receive a customer return first, then place it on hold. Release returns it to loose stock.':'Set one rack and bin per product in each warehouse.')+'</p><form id="opsEdit" class="fields"><label class="field">Product<select id="opsSku" required>'+data.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.sku+' · '+p.name)+'</option>').join('')+'</select></label><label class="field">Location<select id="opsLoc"></select></label>'+(holds?'<label class="field">Condition<select id="opsKind"><option>Damaged</option><option>Defective</option><option>Returned</option></select></label><label class="field">Quantity<input id="opsQty" type="number" min="1" required></label><label class="field">Reason<input id="opsReason" required maxlength="150"></label>':'<label class="field">Rack<input id="opsRack" required maxlength="60"></label><label class="field">Bin<input id="opsBin" required maxlength="60"></label>')+'<button class="primary">Save</button></form><br><div id="opsRows"></div>';
+ body.innerHTML='<h2>'+opsLabels[holds?'holds':'warehouse']+'</h2><p>'+(holds?'Hold existing stock here or choose Hold for inspection when recording a return. Release adds the units to loose stock.':'Set one rack and bin per product in each warehouse.')+'</p><form id="opsEdit" class="fields"><label class="field">Product<select id="opsSku" required>'+data.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.sku+' · '+p.name)+'</option>').join('')+'</select></label><label class="field">Location<select id="opsLoc"></select></label>'+(holds?'<label class="field">Condition<select id="opsKind"><option>Damaged</option><option>Defective</option><option>Returned</option></select></label><label class="field">Quantity<input id="opsQty" type="number" min="1" required></label><label class="field">Reason<input id="opsReason" required maxlength="150"></label>':'<label class="field">Rack<input id="opsRack" required maxlength="60"></label><label class="field">Bin<input id="opsBin" required maxlength="60"></label>')+'<button class="primary">Save</button></form><br><div id="opsRows"></div>';
  const sku=$('#opsSku'),loc=$('#opsLoc');
  function populate(){
   const p=data.products.find(x=>x.sku===sku.value);
@@ -110,27 +122,61 @@ function packScan(order,products,counts,code){
  if(!code||hits.length!==1)throw Error('Unknown or ambiguous product barcode.');
  const line=order.lines.find(l=>l.sku===hits[0].sku&&(counts.get(l.id)||0)<l.qty-l.fulfilled);
  if(!line)throw Error('Wrong SKU or excess quantity. Remove this item.');
- counts.set(line.id,(counts.get(line.id)||0)+1);
+ counts.set(line.id,(counts.get(line.id)||0)+1);return line;
 }
 function opsPacking(body){
+ if(!whOpsAccess('packing'))return;
  const orders=data.orders.filter(o=>o.type==='sales'&&!o.cancelled&&o.lines.some(l=>l.qty>l.fulfilled));
- body.innerHTML='<h2>Verify packing</h2><p>Scan each product once for the remaining sales order. Only confirming shipment deducts stock.</p>';
+ body.innerHTML='<h2>Verify packing</h2><p>Scan each product once. Confirm shipment to deduct verified stock.</p>';
  if(!orders.length){body.insertAdjacentHTML('beforeend','<p>No open sales orders.</p>');return}
- body.insertAdjacentHTML('beforeend','<label class="field">Order<select id="packOrder">'+orders.map((o,i)=>'<option value="'+i+'">'+esc(o.id+' · '+o.contactName)+'</option>').join('')+'</select></label><form class="actions" id="packForm"><input id="packCode" placeholder="Scan product barcode or SKU" autocomplete="off"><button class="primary">Verify</button><button type="button" class="secondary" id="packReset">Reset scans</button></form><p role="alert" id="packMsg"></p><div id="packRows"></div><button id="packShip" class="primary">Review shipment</button>');
- const order=()=>orders[+$('#packOrder').value],counts=new Map(),code=$('#packCode');
+ body.insertAdjacentHTML('beforeend','<div class="wh-pack"><label class="field">Order<select id="packOrder">'+orders.map((o,i)=>'<option value="'+i+'">'+esc(o.id+' · '+o.contactName)+'</option>').join('')+'</select></label>'+
+   whCameraButton('id="packCamera"')+
+   '<div id="itemArea" hidden><video id="itemVideo" muted autoplay playsinline></video><button type="button" class="secondary" id="itemStop">Stop camera</button></div>'+
+   '<p role="alert" id="packMsg"></p><button type="button" class="secondary" id="packResolved" hidden>Incorrect item removed</button>'+
+   '<div class="actions wh-pack-actions"><button type="button" class="secondary" id="packUndo">Undo last scan</button><button type="button" class="secondary" id="packReset">Reset scans</button></div>'+
+   '<form class="actions" id="packForm"><input id="packCode" aria-label="Product barcode or SKU" placeholder="Barcode or SKU" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button class="secondary">Verify</button></form>'+
+   '<div id="packRows"></div><button id="packShip" class="primary">Review shipment</button></div>');
+ const order=()=>orders[+$('#packOrder').value],counts=new Map(),code=$('#packCode'),history=[];
+ let error='',index=0;
  function draw(msg){
-  const lines=order().lines.filter(l=>l.qty>l.fulfilled);
-  $('#packRows').innerHTML=opsTable(['SKU','Required','Verified'],lines.map(l=>[l.sku,l.qty-l.fulfilled,counts.get(l.id)||0]));
-  $('#packMsg').textContent=msg;$('#packShip').disabled=!lines.every(l=>counts.get(l.id)===l.qty-l.fulfilled);
-  code.value='';code.focus();
+   const lines=order().lines.filter(l=>l.qty>l.fulfilled);
+   const needed=lines.reduce((n,l)=>n+l.qty-l.fulfilled,0);
+   $('#packRows').innerHTML=opsTable(['SKU','Required','Verified'],lines.map(l=>[l.sku,l.qty-l.fulfilled,counts.get(l.id)||0]));
+   $('#packMsg').textContent=fmt(history.length)+' / '+fmt(needed)+' verified · '+(error||msg);
+   $('#packMsg').className=error?'red':'green';$('#packResolved').hidden=!error;
+   $('#packUndo').disabled=!history.length||!!error;
+   $('#packShip').disabled=!!error||!lines.every(l=>counts.get(l.id)===l.qty-l.fulfilled);
+   $('#packCamera').disabled=!!error;
+   code.value='';whFocusInput(code);
  }
- $('#packReset').onclick=$('#packOrder').onchange=()=>{counts.clear();draw('')};
- $('#packForm').onsubmit=e=>{e.preventDefault();try{packScan(order(),data.products,counts,code.value.trim());draw('Verified')}catch(err){counts.clear();draw(err.message+' Verification reset. Scan the order again.')}};
- $('#packShip').onclick=()=>{
-  fulfillModal(order(),false,true);
-  for(const [id,n] of counts){const input=$('#form').elements.namedItem('q_'+id);input.value=n;input.readOnly=true}
+ function scan(raw){
+   if(error)return draw('');
+   try{
+     const line=packScan(order(),data.products,counts,raw.trim());
+     history.push(line.id);draw(line.sku+' verified');whBeep();
+   }catch(err){
+     stopCamera();whBeep(true);error=err.message+' Valid scans kept. Remove the item and confirm.';draw('');
+   }
+ }
+ $('#packReset').onclick=$('#packOrder').onchange=()=>{
+   stopCamera();
+   if(history.length&&!confirm('Clear verified scans for this order?')){$('#packOrder').value=String(index);return}
+   index=+$('#packOrder').value;history.length=0;counts.clear();error='';draw('Ready');
  };
- draw('');
+ $('#packUndo').onclick=()=>{
+   if(error||!history.length)return;
+   const id=history.pop();counts.set(id,counts.get(id)-1);draw('Last scan removed');
+ };
+ $('#packCamera').onclick=()=>{if(!error)startCamera(scan)};
+ $('#itemStop').onclick=stopCamera;
+ $('#packResolved').onclick=()=>{error='';draw('Continue scanning')};
+ $('#packForm').onsubmit=e=>{e.preventDefault();scan(code.value)};
+ $('#packShip').onclick=()=>{
+   if(error||$('#packShip').disabled)return;
+   stopCamera();fulfillModal(order(),false,true);
+   for(const [id,n] of counts){const input=$('#form').elements.namedItem('q_'+id);input.value=n;input.readOnly=true}
+ };
+ draw('Ready');
 }
 async function opsRequest(payload){
  if(payload&&(cloud.pending||cloud.writing||cloud.blocked||!cloud.enabled))throw Error('Wait for cloud sync before reviewing.');
@@ -174,6 +220,8 @@ if(typeof navigator!=='undefined'&&navigator.serviceWorker)navigator.serviceWork
 function setupOperations(){
  const tabs=document.querySelectorAll('[data-ops]'),body=$('#opsBody');
  function open(tab){
+  stopCamera();
+  if(!whOpsAccess(tab))tab=Object.keys(opsLabels).find(whOpsAccess);
   opsTab=tab;
   for(const b of tabs)b.className=b.dataset.ops===tab?'primary':'secondary';
   if(tab==='history')return opsHistory(body);

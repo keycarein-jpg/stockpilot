@@ -1,0 +1,221 @@
+/* Large controls for barcode work. Keep both scan modes on the workspace palette. */
+.wh-mode { max-width: 1260px; margin-inline: auto; display:grid; gap:16px; }
+.wh-heading,.wh-scan-actions,.wh-post,.wh-math,.wh-item {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+.wh-heading h2 {font-size:1.12rem}
+.wh-heading p,.wh-muted {font-size:.875rem; color:var(--muted)}
+.wh-tabs {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:5px; border-radius:14px; border:1px solid var(--line); background:var(--surface); gap:5px}
+.wh-tabs button {min-height:48px; font-size:1rem; font-weight:650; color:var(--control-ink); background:transparent; white-space:normal; line-height:1.25}
+.wh-tabs button[aria-pressed="true"] {background:var(--blue);color:var(--on-accent)}
+.wh-tabs button[aria-pressed="false"]:hover {background:var(--bg)}
+.wh-grid {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:16px; align-items:start}
+.wh-grid .panel {display:grid; min-width:0; gap:16px; margin:0; padding:20px; border-radius:16px}
+.wh-mode :is(button,select,input):not([type=checkbox]),.wh-scan-actions button,#packForm button {min-height:44px}
+.wh-mode :is(button,select),.wh-mode .field,.wh-scan-actions {font-size:.9375rem}
+.wh-mode :is(button,.actions) {white-space:normal}
+.wh-mode .note {margin:0;font-size:.9rem}
+.wh-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-bottom:12px;align-items:end}
+.wh-mode .wh-options {margin-bottom:0}
+.wh-options :is(label,select),.wh-mode :is(input,select,label,form),#receiptSource select {min-width:0;max-width:100%;width:100%}
+.wh-mode #scanLookup {display:grid;gap:12px}
+.wh-mode #scanCode {font:600 1.125rem/1.4 var(--store-font);padding:14px;background:var(--bg);border:1px solid var(--control-line)}
+.wh-mode #scanLookup button {flex:1;padding:12px}
+.wh-mode #scanCode:focus-visible {outline:3px solid var(--action-border);border-color:var(--blue)}
+.wh-feedback {display:flex;align-items:center;gap:12px;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.wh-feedback span,.wh-line span {display:block;font-size:.9rem;color:var(--control-ink)}
+.wh-ok {background:color-mix(in srgb,var(--green) 8%,var(--surface));color:var(--green)}
+.wh-error {background:color-mix(in srgb,var(--red) 9%,var(--surface));color:var(--red)}
+.wh-feedback :is(.product-photo,.producticon),.wh-line :is(.product-photo,.producticon){flex:none;width:58px;height:58px;border-radius:10px;object-fit:contain}
+.wh-scan-actions label {width:auto;display:flex;gap:8px;align-items:center;font-weight:550;cursor:pointer}
+.wh-scan-actions input[type=checkbox] {width:20px;height:20px;accent-color:var(--blue);margin:0}
+.wh-details {padding-top:12px;border-top:1px solid var(--line);font-size:.9rem}
+.wh-details summary {color:var(--action-ink);cursor:pointer;font-weight:600}
+.wh-details label,.wh-details p,.scanner-panel .wh-scan-actions,#packForm,#packMsg,#receiptSource {margin-block:10px}
+.wh-mode video,#itemArea video {display:block;width:100%;max-height:225px;background:#101827;border-radius:12px;margin-bottom:8px}
+.wh-mode .wh-empty {padding:34px 16px;text-align:center;color:var(--muted);border:1px dashed var(--control-line);border-radius:12px}
+.wh-batch #bulkRows {max-height:52vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.wh-batch .wh-line {display:grid;gap:12px;border-bottom:1px solid var(--line);padding:14px 4px}
+.wh-item {flex-wrap:nowrap}
+.wh-item>div:last-of-type {flex:1;min-width:0;overflow-wrap:anywhere}
+.wh-item strong {font-size:1rem}
+.wh-math label {width:auto;font-size:.9375rem}
+.wh-mode input.bulk-qty {width:88px;font-size:1rem}
+.wh-post {font-size:.94rem;font-weight:550}
+.wh-post button {flex:auto}
+.wh-mode .wh-line:last-child {border-bottom:0}
+#whAdjustReturn[hidden],#packResolved[hidden] {display:none}
+#packCode {flex:1;min-width:min(100%,210px)}
+#packRows {margin-block:14px}
+#packResolved {margin-bottom:8px}
+#whReverseError,#whOrderError,#whAdjustError {margin-top:8px}
+#dlg:has(#whOrderError) {width:min(920px,96vw)}
+#dlg:has(#whOrderError) select {max-width:240px}
+.bulk-intro .panelhead {flex-wrap:wrap;gap:10px}
+.bulk-intro .panelhead button {white-space:normal}
+@media(max-width:1020px){
+ .wh-grid {grid-template-columns:minmax(0,1fr)}
+ .wh-mode .wh-batch {display:flex;flex-direction:column}
+ .wh-batch .wh-post {order:-1;border-bottom:1px solid var(--line);padding-bottom:14px}
+}
+@media(max-width:580px){
+ .wh-grid .panel {padding:14px;gap:12px}
+ .wh-tabs button {font-size:.875rem;min-height:52px}
+ .wh-mode,.wh-grid {gap:10px}
+ .wh-mode .actions,.wh-mode .wh-heading>div:first-child {width:100%}
+ .wh-mode .actions button {flex:auto;font-size:.89rem}
+ .wh-post {align-items:stretch;flex-direction:column}
+ .wh-batch #bulkRows {max-height:none;overflow:visible}
+ .wh-mode .wh-options {grid-template-columns:minmax(0,1fr)}
+ .wh-mode :is(input,select),#packCode {font-size:1rem}
+ .wh-mode #scanCode {font-size:1rem}
+ .wh-mode .wh-item button {font-size:.83rem;padding:8px}
+ .wh-mode .wh-item {gap:8px}
+ .wh-feedback :is(.product-photo,.producticon),.wh-line :is(.product-photo,.producticon){width:44px;height:44px}
+}
+
+/* One scanner layout for warehouse mode, bulk entry, receipts and packing. */
+.wh-mode,.wh-console,.wh-pack,.wh-setup,.wh-grid .panel,.wh-line {
+  grid-template-columns:minmax(0,1fr);
+  min-width:0;
+}
+.wh-mode .wh-title {flex-wrap:nowrap}
+.wh-mode .wh-title>div:first-child {min-width:0;width:auto}
+.wh-title p {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#whRunningUnits {
+  padding:6px 12px;
+  background:var(--action-soft);
+  border:1px solid var(--action-border);
+  color:var(--action-ink);
+  font-size:.925rem;
+  font-variant-numeric:tabular-nums;
+  border-radius:10px;
+  white-space:nowrap;
+}
+.wh-console,.wh-pack {display:grid;gap:12px}
+.wh-mode .wh-scan,.wh-mode .wh-batch {min-width:0}
+.wh-mode .wh-scan {align-content:start}
+.wh-setup summary,.wh-mode summary {cursor:pointer;font-size:.925rem}
+.wh-mode .wh-details {padding-top:0}
+.wh-mode .wh-details>summary {line-height:1.35;padding-block:13px;min-height:46px}
+.wh-setup summary {
+  display:flex;align-items:center;gap:10px;min-height:44px;
+  list-style:none;border-radius:10px;background:var(--bg);
+  border:1px solid var(--line);padding:8px 14px;
+}
+.wh-setup summary::-webkit-details-marker {display:none}
+.wh-setup summary span {text-overflow:ellipsis;white-space:nowrap;overflow:hidden;min-width:0}
+.wh-setup summary strong {color:var(--action-ink);margin-inline-start:auto;overflow-wrap:anywhere}
+.wh-setup summary::after {
+  content:"";width:7px;height:7px;
+  border:solid currentColor;border-width:0 2px 2px 0;
+  transform:translateY(-2px) rotate(45deg);flex:none;margin-inline-start:3px;
+}
+.wh-setup[open] summary::after {transform:translateY(2px) rotate(225deg)}
+.wh-setup .wh-options,.wh-setup .note {margin-top:10px}
+.wh-setup .wh-options+.note {margin-top:6px}
+.wh-mode .wh-camera-start,.wh-camera-start {
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;min-height:52px;font-size:1rem;line-height:1.3;
+  border-radius:12px;
+}
+.wh-mode :is(.wh-camera-start,#whUndo),.wh-pack button,.item-scanner button {touch-action:manipulation}
+.wh-console #scanLookup,.wh-mode .wh-console #scanLookup,.wh-pack #packForm,.item-scanner .wh-item-manual {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch;margin:0;
+}
+.wh-mode .wh-console #scanCode,.scanner-panel .wh-console #scanCode,#packCode,.item-scanner .wh-item-manual #itemCode {
+  font:500 1rem/1.3 var(--store-font);padding:11px 12px;
+  min-width:0;width:100%;
+}
+.wh-console #scanLookup button,.wh-mode .wh-console #scanLookup button {
+  font-size:.925rem;white-space:nowrap;padding:10px 12px;min-height:46px;
+}
+.wh-tools button,.wh-pack-actions button {flex:1;padding-inline:10px;white-space:normal}
+.wh-console #scanResult:empty,.wh-console #scanBill:empty {display:none}
+.wh-console #scanResult,.wh-console #scanBill {min-width:0}
+.wh-console .wh-feedback>div {min-width:0;overflow-wrap:anywhere}
+.wh-console .wh-feedback b {font-size:1rem}
+.wh-console .wh-feedback span:first-of-type {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.wh-console .wh-scan-actions {margin:0}
+.wh-scan-actions :is(label,button),.wh-pack :is(button,select),.item-scanner button {min-height:44px}
+.wh-scan-actions label {padding:4px 8px;touch-action:manipulation}
+.wh-pack label,.wh-pack select,.wh-pack #packCode,.wh-pack #packRows {min-width:0;width:100%}
+.wh-pack,.item-scanner .wh-item-manual {margin-top:14px}
+.wh-pack #packForm,.wh-pack #packMsg,.wh-pack #packRows,.wh-pack #packResolved {margin:0}
+.wh-pack #packMsg {padding:10px 12px;border-radius:10px;background:var(--bg);overflow-wrap:anywhere;font-weight:600}
+.wh-pack #packMsg.red {background:color-mix(in srgb,var(--red) 8%,var(--surface))}
+.wh-pack #packRows .tablewrap {margin:0}
+.wh-pack #packRows table {min-width:0;width:100%}
+.wh-pack #packRows :is(th,td) {padding:12px 8px;white-space:normal;overflow-wrap:anywhere}
+.wh-pack #packRows :is(th,td):not(:first-child) {text-align:right}
+.wh-console:has(#cameraArea:not([hidden]))>.wh-camera-start,
+.wh-pack:has(#itemArea:not([hidden]))>.wh-camera-start,
+.item-scanner:has(#itemArea:not([hidden]))>.wh-camera-start,
+:is(#cameraArea,#itemArea)[hidden],
+:is(#cameraArea,#itemArea) .cam-torch[hidden] {display:none}
+:is(#cameraArea,#itemArea):not([hidden]) {
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;
+}
+:is(#cameraArea,#itemArea) .cam-frame {
+  flex:0 0 100%;width:100%;aspect-ratio:2/1;max-height:300px;
+  position:relative;border-radius:12px;overflow:hidden;background:#101827;
+}
+:is(#cameraArea,#itemArea) .cam-frame video {
+  display:block;height:100%;max-height:none;width:100%;margin:0;
+  object-fit:cover;object-position:center;
+}
+:is(#cameraArea,#itemArea) button {min-height:46px;flex:1 1 auto;min-width:0;font-size:.94rem;font-weight:650;padding:10px 12px}
+:is(#cameraArea,#itemArea) :is([data-act="camera-stop"],#itemStop) {color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
+:is(#cameraArea,#itemArea) .cam-status {flex:0 0 100%;font-size:.875rem;color:var(--muted);line-height:1.35}
+@media(max-width:700px){
+  .wh-mode,.scanner-panel,.wh-pack,.item-scanner {scroll-margin-top:10px}
+  .wh-mode,.wh-grid,.wh-console,.wh-pack {gap:10px}
+  .wh-mode .wh-title {gap:6px}
+  .wh-mode .wh-title h2 {font-size:1.15rem;line-height:1.25}
+  .wh-mode .wh-title p {font-size:.84rem}
+  .wh-mode .wh-scan,.wh-mode .wh-batch {padding:12px;gap:10px}
+  .wh-mode .wh-scan:has(#cameraArea:not([hidden])) :is(.wh-details,.wh-tools),
+  .wh-console:has(#cameraArea:not([hidden])) #scanLookup,
+  .wh-pack:has(#itemArea:not([hidden])) #packForm,
+  .item-scanner:has(#itemArea:not([hidden])) .wh-item-manual {display:none}
+  .wh-tabs {gap:4px;padding:4px}
+  .wh-tabs button {font-size:.89rem;min-height:46px;padding:5px 4px}
+  .wh-setup summary {font-size:.9rem;padding:8px 10px}
+  .wh-mode .wh-camera-start,.wh-camera-start {font-size:1.05rem;min-height:54px}
+  .wh-console .wh-scan-actions {gap:8px}
+  .wh-console .wh-scan-actions button {font-size:.9rem;padding:9px 12px}
+  .wh-console .wh-feedback {padding:10px;gap:10px;line-height:1.35}
+  .wh-console .wh-feedback span {font-size:.86rem}
+  .wh-console .wh-feedback span:first-of-type {-webkit-line-clamp:1}
+  .wh-mode #bulkCommit {min-height:50px}
+  .wh-mode .wh-details summary {font-size:.9rem}
+  .wh-mode .wh-item>div {min-width:0}
+  .wh-tools {gap:8px}
+  .wh-tools button {padding-inline:8px}
+  .wh-pack select {font-size:1rem}
+  .wh-pack #packRows table :is(td,th) {font-size:.86rem}
+  .wh-pack #packRows table :is(td,th):first-child {width:42%}
+  .wh-console .wh-box-choices {margin-top:8px}
+  :is(#cameraArea,#itemArea) .cam-frame {max-height:27vh;max-height:27svh}
+  :is(#cameraArea,#itemArea):not([hidden]) {gap:8px}
+  :is(#cameraArea,#itemArea) .cam-status {font-size:.84rem}
+  .bulk-intro .scanner-panel {display:flex;flex-direction:column;gap:14px}
+  .bulk-intro .scanner-panel>.panelhead {order:2;margin:0}
+  .bulk-intro .scanner-panel>.panelhead h2 {display:none}
+  .bulk-intro .scanner-panel>.panelhead button {flex:1;padding-inline:6px;min-height:46px}
+  .wh-mode,.bulk-batch,.wh-pack {padding-bottom:16px}
+  :is(.wh-mode,.wh-pack,.bulk-intro,.bulk-batch) :is(button,input,select,summary) {
+    scroll-margin-bottom:calc(98px + env(safe-area-inset-bottom,0px));
+  }
+  html[data-page="scan"] body,html[data-page="operations"] body:has(#packForm) {
+    padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));
+  }
+  #content>.panel:has(#packForm)>.actions {flex-wrap:nowrap!important;overflow:auto;scrollbar-width:thin}
+  #content>.panel:has(#packForm)>.actions button {min-height:44px}
+}
+@media(max-width:355px){
+  .wh-console #scanLookup button,.wh-mode .wh-console #scanLookup button {font-size:.875rem;padding:8px}
+  .wh-console #scanLookup #scanCode,.wh-pack #packCode {padding-inline:8px}
+  .wh-console .wh-scan-actions label {padding-inline:2px}
+  .wh-mode .wh-tabs button {font-size:.84rem}
+}

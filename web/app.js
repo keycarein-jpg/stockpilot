@@ -11,18 +11,59 @@ function parseStockAlert(value){
  if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw Error('Stock Alert Qty must be a whole number (0 or more) or Auto.');
  return Number(raw);
 }
-const reorder=p=>p.stockAlert??Math.ceil((p.monthlySales===null||p.monthlySales===undefined?p.units/15:p.monthlySales/30)*p.lead+p.safety), status=p=>p.stock===0?'out':p.stock<=reorder(p)?'low':'in', eligible=p=>p.orders>=5&&p.bb>30;
+// Physical quantities stay untouched when selling or purchasing on credit.
+// Open orders reserve or forecast units until their lines are fulfilled.
+let supplyCache=null;
+function supplySnapshot(){
+ const orders=data.orders||[],extra=typeof cloud!=='undefined'&&cloud.supplyOrders;
+ if(supplyCache?.orders===orders&&supplyCache.extra===extra)return supplyCache.bySku;
+ const bySku=new Map();
+ for(const order of [...orders,...(extra||[])]){
+  if(order.cancelled||!['purchase','sales'].includes(order.type))continue;
+  for(const line of order.lines||[]){
+   const entry=bySku.get(line.sku)||{incoming:0,reserved:0};
+   entry[order.type==='purchase'?'incoming':'reserved']+=Math.max(0,line.qty-(line.fulfilled||0));
+   bySku.set(line.sku,entry);
+  }
+ }
+ supplyCache={orders,extra,bySku};return bySku;
+}
+function committedQty(p){return supplySnapshot().get(p.sku)?.reserved||0}
+function incomingQty(p){return supplySnapshot().get(p.sku)?.incoming||0}
+function availableQty(p){return Math.max(0,p.stock-committedQty(p))}
+const reorder=p=>p.stockAlert??Math.ceil(Math.max(0,p.monthlySales==null?(p.units||0)/15:p.monthlySales/30)*(p.lead??7)+(p.safety??5));
+const status=p=>availableQty(p)===0?'out':availableQty(p)<=reorder(p)?'low':'in',eligible=p=>p.orders>=5&&p.bb>30;
 const badge=p=>'<span class="badge '+({out:'red',low:'orange',in:'green'}[status(p)])+'">'+({out:'Out of stock',low:'Low stock',in:'In stock'}[status(p)])+'</span>';
-const stats=()=>{let ps=data.products, eligiblePs=ps.filter(eligible), known=eligiblePs.length>0&&eligiblePs.every(p=>p.views!==null&&p.oosViews!==null), views=eligiblePs.reduce((s,p)=>s+(p.views||0),0), oos=eligiblePs.reduce((s,p)=>s+(p.oosViews||0),0);return {all:ps.length,out:ps.filter(p=>status(p)==='out').length,low:ps.filter(p=>status(p)==='low').length,units:ps.reduce((s,p)=>s+p.stock,0),eligible:eligiblePs.length,rate:known&&views>0?oos/views*100:null,views,oos}}
+const stats=()=>{
+ const ps=data.products.filter(p=>p.active!==false), eligiblePs=ps.filter(eligible),known=eligiblePs.length>0&&eligiblePs.every(p=>p.views!=null&&p.oosViews!=null);
+ const sum=f=>ps.reduce((n,p)=>n+f(p),0);
+ const views=eligiblePs.reduce((s,p)=>s+(p.views||0),0),oos=eligiblePs.reduce((s,p)=>s+(p.oosViews||0),0);
+ return {all:ps.length,out:ps.filter(p=>status(p)==='out').length,low:ps.filter(p=>status(p)==='low').length,units:sum(availableQty),onHand:sum(p=>p.stock),incoming:sum(incomingQty),reserved:sum(committedQty),eligible:eligiblePs.length,rate:known&&views>0?oos/views*100:null,views,oos};
+};
 const titles={expenses:['Company expenses','Track spending and review payments by category.'],settings:['Appearance','Your changes are visible here before you save them to this workspace.'],dashboard:['Business overview','Stock, orders and activity across all warehouses.'],inventory:['Manage All Inventory','Search and manage every SKU and ASIN.'],alerts:['Stock alerts','Prioritize out-of-stock and low-stock items.'],lots:['Boxes & lots','Assign quantities to physical boxes, lot numbers and barcode labels.'],operations:['Operations','Inventory control, warehouse tasks and reports'],monitor:['AI Assistant','Stock monitoring and purchase planning'],barcodes:['Barcode Generator','Create Code 128 labels without changing inventory or stock.'],scan:['Bulk stock transactions','Scan or select multiple products and process stock movements together.'],movements:['Stock movements','Track every stock adjustment across your products.'],reports:['Reports & backup','Import, export and protect your inventory records.'],contacts:['Customers & suppliers','Manage your business contacts.'],purchase:['Purchase orders','Order stock and record receipts.'],sales:['Sales orders','Ship orders and manage customer returns.'],warehouses:['Warehouses','Track physical stock across locations.'],transfers:['Stock transfers','Transfer stock between warehouses.'],integrations:['Cloud & integrations','Manage cloud synchronization and marketplace imports.']};
-function go(v,f='all'){stopCamera();view=v;query='';resetInventory(f);render()}
+function go(v,f){
+ if(!Object.hasOwn(titles,v)||(typeof canPage==='function'&&!canPage(v)))return toast('You do not have access to this page.');
+ stopCamera();
+ if(typeof saveInventoryContext==='function')saveInventoryContext();
+ view=v;query='';
+ const listing=v==='inventory'||v==='alerts';
+ if(listing&&typeof prepareInventoryContext==='function')prepareInventoryContext(f);else resetInventory(f||'all');
+ if(typeof resetOrderView==='function')resetOrderView();
+ window.scrollTo?.(0,0);
+ render();
+ if(listing&&typeof restoreInventoryContext==='function')restoreInventoryContext();
+}
 function render(){
+ supplyCache=null;
  applyAppearance(data.appearance);
  if(cloud.role==='viewer')return viewerPage();
+ if(typeof canPage==='function'&&!canPage(view))view='dashboard';
  document.documentElement.dataset.page=view;
  $('#sectionName').textContent=view==='expenses'?'FINANCE':view==='settings'?'SETTINGS':'INVENTORY';
  $('#appearanceLink').setAttribute('aria-current',view==='settings'?'page':'false');
- let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,operations:()=>operationsPage(),monitor:()=>monitorPage(),barcodes:()=>barcodeStudio(),scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])();if(view==='dashboard')applyOverview();if(view==='operations')setupOperations();if(view==='monitor')setupMonitor();if(view==='barcodes')setupLabels();if(view==='reports'&&cloud.role==='owner')setupWeekly();if(view==='settings'&&cloud.role==='owner'){document.querySelector('#content').insertAdjacentHTML('afterbegin','<section class="panel" id="teamPanel"></section>');teamSettings()}}
+ let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,operations:()=>operationsPage(),monitor:()=>monitorPage(),barcodes:()=>barcodeStudio(),scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])();if(view==='dashboard')applyOverview();if(view==='operations')setupOperations();if(view==='monitor')setupMonitor();if(view==='barcodes')setupLabels();if(view==='reports'&&cloud.role==='owner')setupWeekly();if(view==='settings'&&cloud.role==='owner'){document.querySelector('#content').insertAdjacentHTML('afterbegin','<section class="panel" id="teamPanel"></section>');teamSettings()}
+ if(typeof paintWorkspace==='function'&&document.createElement)paintWorkspace(s);
+}
 function stat(label,val,sub,cls='',icon='▤'){return '<div class="stat"><div class="top">'+label+'<span class="symbol">'+icon+'</span></div><strong class="'+cls+'">'+val+'</strong><small>'+sub+'</small></div>'}
 let overviewDays=0;
 function orderSummary(type,days=0,now=new Date()){
@@ -45,11 +86,11 @@ function orderSummary(type,days=0,now=new Date()){
 }
 function ovLink(to,label){return `<button class="inv-link" data-act="view" data-val="${to}">${label}</button>`}
 function ovOrders(){
-  return ['sales','purchase'].map(type=>{
+  return ['sales','purchase'].filter(type=>typeof canPage!=='function'||canPage(type)).map(type=>{
     const sale=type==='sales',o=orderSummary(type,overviewDays);
-    return `<section class="panel ov-order"><div class="panelhead"><h2>${sale?'Sales orders':'Purchase orders'}</h2>${ovLink(type,'View all')}</div>
+    return `<section class="panel ov-order" data-type="${type}"><div class="panelhead"><h2>${sale?'Sales orders':'Purchase orders'}</h2><button class="inv-link" data-orders-list="${type}">View orders</button></div>
     <strong class="ov-amount">${money(o.value)}</strong><small>${fmt(o.count)} orders · ${fmt(o.pending)} pending</small>
-    <div class="ov-split"><span>${sale?'To ship':'To receive'}<b>${fmt(o.remaining)} units</b></span><span>${sale?'Shipped':'Received'}<b>${fmt(o.processed)} units</b></span>${sale?'<span>Returned<b>'+fmt(o.returns)+' units</b></span>':''}</div></section>`;
+    <div class="ov-split"><button class="inv-link" data-orders-pending="${type}">${sale?'To ship':'To receive'}<b>${fmt(o.remaining)} units</b></button><span>${sale?'Shipped':'Received'}<b>${fmt(o.processed)} units</b></span>${sale?'<span>Returned<b>'+fmt(o.returns)+' units</b></span>':''}</div></section>`;
   }).join('');
 }
 document.addEventListener('change',e=>{
@@ -60,7 +101,7 @@ document.addEventListener('change',e=>{
 const overviewPanels=[
  ['Stock overview','.ov-hero'],['Highest stock','.rank-all'],['Low stock','.rank-low'],
  ['Products','.ov-tile:nth-child(1)'],['Restock alerts','.ov-tile:nth-child(2)'],['Contacts','.ov-tile:nth-child(3)'],['Expenses','.ov-tile:nth-child(4)'],
- ['Sales orders','#ov-orders>section:first-child'],['Purchase orders','#ov-orders>section:last-child'],
+ ['Sales orders','#ov-orders>[data-type=sales]'],['Purchase orders','#ov-orders>[data-type=purchase]'],
  ['Restock priorities','.ov-pair:not(#ov-orders):has(.ov-scroll)>section:first-child'],['Warehouse stock','.ov-pair:not(#ov-orders):has(.ov-scroll)>section:last-child'],
  ['Brands','.ov-brand-panel'],['Sales & coverage','.chart-row'],['Recent movements','.ov-activity-panel'],['Inventory snapshot','.ov-snapshot-panel']
 ];
@@ -151,7 +192,7 @@ function overviewChart(ps,prefs={}){
  const selected=ps.filter(p=>(String(p.category||'').trim()||'Uncategorised').toLowerCase()===String(prefs.chartCategory||'').toLowerCase());
  const items=selected.length?selected:ps;
  const rows=health?['in','low','out'].map((key,i)=>({key,label:['In stock','Low stock','Out of stock'][i],color:['#50d6ac','#ffbf57','#ff7986'][i],units:items.filter(p=>status(p)===key).length})):
- prefs.chartData==='category'?categoryStockSplit(items):items.map(p=>({label:p.sku,units:p.stock})).sort((a,b)=>b.units-a.units);
+ prefs.chartData==='category'?categoryStockSplit(items):items.map(p=>({label:p.sku,units:availableQty(p)})).sort((a,b)=>b.units-a.units);
  const total=rows.reduce((n,r)=>n+r.units,0),segments=[];
  let end=0;
  const entries=rows.map((r,i)=>{
@@ -176,9 +217,9 @@ function chartChoices(prefs){
  '</div></div>';
 }
 function ovHero(s){
-  const ps=data.products;
+  const ps=data.products.filter(p=>p.active!==false);
   return `<section class="ov-hero">
-    <div><div class="ov-label">Available stock · ${fmt(s.all)} SKUs</div>
+    <div><div class="ov-label">Available stock · ${fmt(s.all)} active SKUs</div>
     <div class="ov-total">${fmt(s.units)} <span>units</span></div>
     </div>${overviewChart(ps,overviewSizes())}
     ${categoryStockPanel(ps)}
@@ -186,30 +227,33 @@ function ovHero(s){
 }
 document.addEventListener('click',e=>{
   const button=e.target.closest('[data-ov-status]');
-  if(button){go('inventory',button.dataset.ovStatus);if(button.dataset.ovStatus==='all'){invFilters.sort='stock:desc';render()}}
+  if(button){go('inventory',button.dataset.ovStatus);itemState='active';if(button.dataset.ovStatus==='all')invFilters.sort='stock:desc';render()}
 });
 function ovLocations(s){
+  const physical=data.products.reduce((n,p)=>n+p.stock,0);
   const boxes=data.products.reduce((n,p)=>n+lotTotal(p),0);
   return `<section class="panel"><div class="panelhead"><h2>Warehouse stock</h2>${ovLink('warehouses','View all')}</div>
   <div class="ov-scroll">${data.warehouses.map(w=>{
     const qty=data.products.reduce((n,p)=>n+warehouseStock(p,w.id),0);
-    return `<div class="ov-location"><div><span>${esc(w.name)}</span><b>${fmt(qty)} units</b></div><div class="ov-track"><i style="width:${100*qty/(s.units||1)}%"></i></div></div>`;
+    return `<div class="ov-location"><div><span>${esc(w.name)}</span><b>${fmt(qty)} units</b></div><div class="ov-track"><i style="width:${100*qty/(physical||1)}%"></i></div></div>`;
   }).join('')}</div>
-  <div class="ov-split"><span>Boxed<b>${fmt(boxes)}</b></span><span>Loose<b>${fmt(s.units-boxes)}</b></span><span>Transfers<b>${fmt(data.transfers.length)}</b></span></div></section>`;
+  <div class="ov-split"><span>Boxed<b>${fmt(boxes)}</b></span><span>Loose<b>${fmt(physical-boxes)}</b></span><span>Transfers<b>${fmt(data.transfers.length)}</b></span></div></section>`;
 }
 function ovActivity(){
   return `<section class="panel"><div class="panelhead"><h2>Recent movements</h2>${ovLink('movements','Stock history')}</div>
     ${data.moves.slice(-5).reverse().map(m=>`<div class="ov-move"><div><strong>${esc(m.sku)}</strong><small>${esc(m.type)} · ${esc(new Date(m.date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))}</small></div><b class="${m.delta>0?'green':m.delta<0?'red':''}">${m.delta>0?'+':''}${fmt(m.delta)}</b></div>`).join('')||'<p class="empty">No stock movements recorded yet.</p>'}</section>`;
 }
 function dashboard(){
-  const s=stats(),urgent=data.products.filter(p=>status(p)!=='in').sort((a,b)=>a.stock-b.stock||reorder(b)-reorder(a)).slice(0,5);
+  const s=stats(),urgent=data.products.filter(p=>p.active!==false&&status(p)!=='in').sort((a,b)=>availableQty(a)-availableQty(b)||reorder(b)-reorder(a)).slice(0,5);
   const contacts=kind=>data.contacts.filter(c=>c.type===kind||c.type==='Both').length;
   const icons={inventory:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10',alerts:'M12 3L2 21h20z M12 10v4 M12 17v.2',contacts:'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 20a7 6 0 0 1 14 0 M17 5q6 3 0 6 M18 14q4 1 4 6',expenses:'M5 2h14v20l-3-2-4 2-4-2-3 2zM8 6h8M8 10h8M8 14h5'};
   const tile=(to,label,value,detail)=>`<button class="ov-tile" data-act="view" data-val="${to}"><svg class="sp-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${icons[to]}"/></svg> ${label}<strong>${value}</strong><small>${detail}</small></button>`;
-  return `<div class="ov-wrap"><div style="text-align:right"><button class="inv-link" id="ovCustomize">Customize overview</button></div>
+  return `<div class="ov-wrap">
+    ${typeof priorityDashboard==='function'?priorityDashboard(s):''}
+    <div class="ov-heading"><h2>Stock overview</h2><button class="inv-link" id="ovCustomize">Customize overview</button></div>
     ${ovHero(s)}
     <div class="ov-tiles">
-      ${tile('inventory','Products',fmt(s.all),fmt(brandSummary().length)+' brands')}
+      ${tile('inventory','Products',fmt(s.all),fmt(brandSummary(data.products.filter(p=>p.active!==false)).length)+' brands')}
       ${tile('alerts','Restock alerts',fmt(s.low+s.out),fmt(s.out)+' out of stock')}
       ${tile('contacts','Contacts',fmt(data.contacts.length),contacts('Customer')+' customers · '+contacts('Supplier')+' suppliers')}
       ${tile('expenses','Expense entries',fmt(data.expenses.length),'View spending by category')}
@@ -219,7 +263,7 @@ function dashboard(){
     <div class="ov-pair" id="ov-orders">${ovOrders()}</div>
     <div class="ov-pair">
       <section class="panel"><div class="panelhead"><h2>Restock priorities</h2>${ovLink('alerts','All alerts')}</div>
-      ${urgent.map(p=>`<div class="alertline">${productPhoto(p)}<div><strong>${esc(p.name)}</strong><small>${esc(p.sku)} · ${fmt(p.stock)} left · Reorder at ${fmt(reorder(p))}</small></div>${badge(p)}</div>`).join('')||'<p class="empty">No current stock alerts.</p>'}</section>
+      ${urgent.map(p=>`<div class="alertline" data-open-item="${esc(p.sku)}" tabindex="0" role="button">${productPhoto(p)}<div><strong>${esc(p.name)}</strong><small>${esc(p.sku)} · ${fmt(availableQty(p))} available · Reorder at ${fmt(reorder(p))}</small></div>${badge(p)}</div>`).join('')||'<p class="empty">No current stock alerts.</p>'}</section>
       ${ovLocations(s)}
     </div>
     <div class="ov-brand-panel">${brandDashboard()}</div>
@@ -263,7 +307,7 @@ function movementBody(rows){
  const opening=rows.reduce((n,r)=>n+(r.source==='Opening Stock'?r.m.delta:0),0);
  const plus=rows.reduce((n,{m})=>n+Math.max(0,m.delta),0),minus=rows.reduce((n,{m})=>n+Math.max(0,-m.delta),0);
  return `<div class="mv-summary"><strong>${fmt(rows.length)} entries</strong><span>Opening Stock ${fmt(opening)}</span><span class="green">Stock In +${fmt(plus-opening)}</span><span class="red">Stock Out −${fmt(minus)}</span><span>Net change ${fmt(plus-minus)}</span></div>
- ${rows.length?`<div class="tablewrap"><table><thead><tr>${movementHeaders.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+movementValues(row).map((v,i)=>i===7?`<td class="${v>0?'green':v<0?'red':''}"><strong>${v>0?'+':''}${fmt(v)}</strong></td>`:'<td>'+esc(v==null||v===''?'—':v)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:'<p class="empty">No stock movements found for this selection.</p>'}`;
+ ${rows.length?`<div class="tablewrap"><table><thead><tr><th>Correction</th>${movementHeaders.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr><td>'+(typeof movementReverseButton==='function'?movementReverseButton(row):'')+'</td>'+movementValues(row).map((v,i)=>i===7?`<td class="${v>0?'green':v<0?'red':''}"><strong>${v>0?'+':''}${fmt(v)}</strong></td>`:'<td>'+esc(v==null||v===''?'—':v)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:'<p class="empty">No stock movements found for this selection.</p>'}`;
 }
 function movements(){
  const actions=[...new Set(data.moves.map(m=>m.type).filter(Boolean))].sort();
@@ -292,16 +336,16 @@ document.addEventListener('input',e=>{if(e.target.form?.id==='movementFilters')f
 document.addEventListener('reset',e=>{if(e.target.id==='movementFilters')setTimeout(()=>{if($('#movementFilters'))filterMovements()},0)});
 document.addEventListener('submit',e=>{if(e.target.id==='movementFilters')e.preventDefault()});
 function reports(){return '<div class="reportgrid">'+(cloud.role==='owner'?weeklyPanel():'')+'<section class="panel"><h2>Export inventory</h2><p>Download an Excel workbook with all products, stock, lot and box barcodes, and stock movements.</p><button class="secondary" data-act="export">Export Excel (.xlsx)</button></section><section class="panel"><h2>Workspace backup</h2><p>Save all product records and movement history as JSON. Restore only from a trusted StockPilot backup.</p><button class="secondary" data-act="backup">Download backup</button> <button class="secondary" data-act="restore">Restore</button></section><section class="panel"><h2>Amazon OOS methodology</h2><p>For offers with at least 5 orders in 15 days and Buy Box &gt;30%, enter total historical views and views while out of stock for the same evaluation period. This is an estimate from imported data, not the official Amazon metric.</p></section></div>'}
-const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['productTag','Product Tag','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','Available quantity','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['stockAlert','Stock Alert Qty','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
+const fields=[['name','Product name','text'],['sku','SKU','text'],['asin','ASIN','text'],['brand','Brand','text'],['category','Category (optional)','text'],['productTag','Product Tag','text'],['color','Color','text'],['channel','Fulfilment','select'],['stock','On hand','number'],['monthlySales','Monthly sales (units, optional)','number'],['barcode','Product barcode (optional)','text'],['costPrice','Cost price (₹)','number'],['salePrice','Selling price (₹)','number'],['orders','Orders · last 15 days','number'],['units','Units sold · last 15 days','number'],['bb','Buy Box win %','number'],['lead','Replenishment days','number'],['safety','Safety stock units','number'],['stockAlert','Stock Alert Qty','number'],['views','Total historical views (optional)','number'],['oosViews','Out-of-stock views (optional)','number']];
 let submit;
-function modal(title,html,fn,label='Save'){ $('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#save').textContent=label;submit=fn;$('#dlg').showModal()}
+function modal(title,html,fn,label='Save'){ stopCamera();$('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#save').textContent=label;submit=fn;$('#dlg').showModal()}
 function productModal(p){let a=p||{name:'',sku:'',asin:'',brand:((view==='inventory'||view==='alerts')&&invFilters.brand)||accountBrand('KeyCare'),color:'',channel:'FBA',stock:0,orders:0,units:0,bb:0,lead:7,safety:5,views:null,oosViews:null,monthlySales:null,barcode:'',costPrice:0,salePrice:0,image:'',lots:[]};modal(p?'Edit product':'Add product',simpleProductFields(a,!!p)+(p?'<p class="note">To remove this SKU, <button type="button" class="mini" data-act="delete" data-sku="'+esc(p.sku)+'">delete product</button>.</p>':''),fd=>{if(!p&&fd.get('useVariants')){try{if(fd.get('pendingOptions')?.trim())throw Error('Click Add options before saving.');const count=saveVariants(fd);render();toast(count+' variants saved.');return}catch(err){$('#variantError').textContent=err.message;throw err}}let q={};for(let [k,l,t] of fields){let v=(fd.get(k)??'').trim();q[k]=k==='stockAlert'?parseStockAlert(v):t==='number'?(v===''?null:Number(v)):v}if(!p&&!q.sku&&q.name)q.sku=skuProposal([q.name,q.color].filter(Boolean).join('-'),new Set([...peUsed(),q.barcode]));if(!q.name||!q.sku||!q.brand)throw Error('Product name, SKU and brand are required.');if(!p&&data.products.some(x=>x.sku===q.sku))throw Error('SKU already exists.');if(q.oosViews!==null&&(q.views===null||q.oosViews>q.views))throw Error('Out-of-stock views must not exceed total views.');if(!p&&!q.barcode)q.barcode=newWarehouseCode('PR',new Set(barcodeEntries().map(x=>x.code)));q.image=fd.get('image')||'';if(!hasProductPhoto(q))q.image='';validateBarcode(q.barcode,p?.sku);if(p&&q.stock-p.stock+warehouseStock(p,MAIN)<lotAt(p,MAIN))throw Error('Stock cannot be reduced below Main Warehouse loose stock. Use stock adjustments for other warehouses.');if(p){if(fd.get('itemActivity'))q.active=fd.get('itemActivity')==='active';let old=p.stock;Object.assign(p,q);if(p.stock!==old)log(p,old,'Edit','Quantity updated');}else {q.lots=[];data.products.push(q);}if(!p&&q.stock)log(q,0,'Opening stock','Product added');save();render();toast('Product saved · '+q.sku);},p?'Save changes':'Save product');if(!p){const name=$('#singleFields')?.closest?.('.product-editor')?.querySelector('[name=name]');name?.focus()}}
 function log(p,previous,type,note,lot='',barcode=''){data.moves.push({date:new Date().toISOString(),sku:p.sku,type,delta:p.stock-previous,after:p.stock,note,lot,barcode})}
-function adjust(p){modal('Adjust stock — '+p.sku,'<p>Current available: <strong>'+p.stock+' units</strong> · unassigned: '+unassigned(p)+'</p><div class="fields" style="margin-top:14px"><label class="field wide">Stock location<select name="lot">'+locationOptions(p)+'</select></label><label class="field">Movement<select name="type"><option>Stock in</option><option>Stock out</option><option>Customer return</option><option>Set quantity</option></select></label><label class="field">Quantity<input type="number" name="qty" min="0" step="1" required></label><label class="field wide">Note<input name="note" placeholder="Purchase, sale, correction..."></label></div>',fd=>{moveStock(p,fd.get('lot'),fd.get('type'),Number(fd.get('qty')),fd.get('note'));save();render();toast('Stock updated.');},'Update stock')}
+function adjust(p){return whAdjustModal(p)}
 function download(name,content,type='text/csv'){let blob=new Blob([content],{type}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=accountFile(name);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"', csv=(heads,rows)=>[heads,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
 function exportInventory(){downloadWorkbook(accountFile('stockpilot-inventory.xlsx'),{
- 'Inventory':[[...fields.map(f=>f[1]),'Main Image URL','Box Number','Allocated stock','Unassigned stock','Stock coverage (months)','Reorder level','Status'],...data.products.map(p=>[...fields.map(f=>p[f[0]]),linkedPhoto(p.image)?p.image:'',boxNumbers(p),lotTotal(p),unassigned(p),coverage(p)===null?'':Number(coverage(p).toFixed(2)),reorder(p),status(p)])],
+ 'Inventory':[[...fields.map(f=>f[1]),'Main Image URL','Box Number','Allocated stock','Unassigned stock','Stock coverage (months)','Reorder level','Status','Reserved','Available to sell','Incoming'],...data.products.map(p=>[...fields.map(f=>p[f[0]]),linkedPhoto(p.image)?p.image:'',boxNumbers(p),lotTotal(p),unassigned(p),coverage(p)===null?'':Number(coverage(p).toFixed(2)),reorder(p),status(p),committedQty(p),availableQty(p),incomingQty(p)])],
  'Stock by brand':brandSheet(),
  'Lots':[['SKU','ASIN','Product','Lot number','Lot barcode','Box count','Quantity'],...lotGroups().map(({p,number,code,boxes})=>[p.sku,p.asin,p.name,number,code,boxes.length,boxes.reduce((n,l)=>n+l.qty,0)])],
  'Boxes':[['SKU','ASIN','Product','Warehouse','Lot number','Lot barcode','Box number','Box barcode','Quantity'],...data.products.flatMap(p=>p.lots.map(l=>[p.sku,p.asin,p.name,whName(l.warehouseId),l.number,l.lotBarcode,l.box,l.barcode,l.qty]))],
@@ -326,7 +370,7 @@ function assignListing(p,raw){
   p.variantFamily=label;
   p.listingByGroup=true;
 }
-const aliases={boxNumber:['boxnumber','boxno','box'],group:['group','groupno','groupnumber'],image:['image','mainimageurl','mainimagelink','mainimage','imageurl','imageaddress','mainimageaddress','productimageurl','productimage'],name:['name','productname','itemname','title','producttitle'],sku:['sku','sellersku','merchantsku'],asin:['asin','asin1','childasin','productid'],brand:['brand'],productTag:['producttag','producttagcode','tagcode','tag','tags'],category:['category','categoryoptional','productcategory','itemtype'],color:['color','colour','colorname','colourname','productcolor','productcolour','coloroptional'],channel:['channel','fulfillmentchannel','fulfilmentchannel'],monthlySales:['monthlysales','monthlyunits','averagemonthlysales'],barcode:['barcode','barcodenumber','ean','upc'],costPrice:['costprice','costpriceinr','purchaseprice'],salePrice:['saleprice','sellingprice','sellingpriceinr'],stock:['stock','openingstock','quantity','availablequantity','available','afnfulfillablequantity','mfnfulfillablequantity'],orders:['orders','totalorderitems','orders15days'],units:['units','unitsordered','unitssold'],bb:['bb','featuredofferbuyboxpercentage','featuredofferpercentage','buyboxpercentage','bbwinrate'],lead:['lead','leadtime','replenishmentdays'],safety:['safety','safetystock'],stockAlert:['stockalert','stockalertqty','stockalertquantity','alertqty','lowstocklimit'],views:['views','pageviewstotal','pageviews','totalpageviews'],oosViews:['oosviews','outofstockviews']};
+const aliases={boxNumber:['boxnumber','boxno','box'],group:['group','groupno','groupnumber'],image:['image','mainimageurl','mainimagelink','mainimage','imageurl','imageaddress','mainimageaddress','productimageurl','productimage'],name:['name','productname','itemname','title','producttitle'],sku:['sku','sellersku','merchantsku'],asin:['asin','asin1','childasin','productid'],brand:['brand'],productTag:['producttag','producttagcode','tagcode','tag','tags'],category:['category','categoryoptional','productcategory','itemtype'],color:['color','colour','colorname','colourname','productcolor','productcolour','coloroptional'],channel:['channel','fulfillmentchannel','fulfilmentchannel'],monthlySales:['monthlysales','monthlyunits','averagemonthlysales'],barcode:['barcode','barcodenumber','ean','upc'],costPrice:['costprice','costpriceinr','purchaseprice'],salePrice:['saleprice','sellingprice','sellingpriceinr'],stock:['stock','onhand','openingstock','quantity','availablequantity','available','afnfulfillablequantity','mfnfulfillablequantity'],orders:['orders','totalorderitems','orders15days'],units:['units','unitsordered','unitssold'],bb:['bb','featuredofferbuyboxpercentage','featuredofferpercentage','buyboxpercentage','bbwinrate'],lead:['lead','leadtime','replenishmentdays'],safety:['safety','safetystock'],stockAlert:['stockalert','stockalertqty','stockalertquantity','alertqty','lowstocklimit'],views:['views','pageviewstotal','pageviews','totalpageviews'],oosViews:['oosviews','outofstockviews']};
 function importText(text,review=false,asVariants=false){let [heads,...rows]=parseCSV(text);if(!heads||!rows.length)throw Error('No data rows found.');let h=heads.map(norm),familyData;const map={};
 const priorStock=new Set(data.moves.filter(m=>m.delta||movementSource(m)==="Opening Stock").map(m=>m.sku));
 const variantBatch=asVariants||h.some(k=>['parentproduct','variantfamily','variationgroup','parentname'].includes(k));
@@ -366,11 +410,15 @@ if(review){
     rebranded.size?'Brand changes · '+fmt(rebranded.size):'',
     data.demo?'This will replace sample products.':''
   ];
+  if(typeof reviewInventoryFile==='function'&&document.createElement){
+   return reviewInventoryFile(details.filter(Boolean),newMoves,applyImport);
+  }
   if(!confirm(details.filter(Boolean).join('\n')))return;
 }
-markUpload(staged,'Inventory',parseCSV(text));storeWorkspace(staged);data=staged;bulk.rows=[];if(variantBatch||rows.some(row=>String(row[map.group]??'').trim())){invPrefs.mode='variants';saveInventoryPrefs()}go('inventory');toast(count+(variantBatch?' variations imported.':' records imported.'))}
-$('#nav').onclick=e=>{let x=e.target.closest('[data-view]');if(x)go(x.dataset.view)};$('#close').onclick=$('#cancel').onclick=()=>$('#dlg').close();$('#addBtn').onclick=()=>productModal();$('#form').onsubmit=e=>{e.preventDefault();try{if($('#save').disabled)return;const again=e.submitter?.id==='saveNext';const fd=new FormData(e.target);submit(fd);$('#dlg').close();if(again){productModal();for(const k of ['brand','category','channel'])e.target.elements[k].value=fd.get(k)}}catch(err){toast(err.message)}};
-document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let p=data.products.find(x=>x.sku===b.dataset.sku);switch(b.dataset.act){case 'view':go(b.dataset.val);break;case 'adjust':if(p)adjust(p);break;case 'edit':if(p)productModal(p);break;case 'delete':if(p&&data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))){toast('Product is used in an order and cannot be removed.');break;}if(p&&p.lots.some(l=>l.qty>0)){toast('Move or issue all box stock before deleting this product.');break;}if(p&&confirm('Delete '+p.sku+'?')){data.products=data.products.filter(x=>x!==p);save();$('#dlg').close();render();toast('Product removed.')}break;case 'clear-demo':if(confirm('Remove sample products only? Your own products will remain.')){let demoSkus=new Set(data.products.filter(p=>p.asin.startsWith('DEMO-')&&!data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))).map(p=>p.sku));data.products=data.products.filter(p=>!demoSkus.has(p.sku));data.moves=data.moves.filter(m=>!demoSkus.has(m.sku));data.demo=false;save();render();toast('Sample products removed.')}break;case 'template':download('stockpilot-template.csv',csv([...fields.map(f=>f[0]==='stockAlert'?'Stock Alert Qty':f[0]),'Main Image URL','Group','Box Number'],[]));break;case 'export':exportInventory();break;case 'export-moves':filterMovements(true);break;case 'backup':download('stockpilot-backup.json',JSON.stringify({...data,stockpilotAccount:selectedAccount},null,2),'application/json');break;case 'restore':$('#backupFile').click();break}});
+return applyImport();
+function applyImport(){markUpload(staged,'Inventory',parseCSV(text));storeWorkspace(staged);data=staged;bulk.rows=[];if(variantBatch||rows.some(row=>String(row[map.group]??'').trim())){invPrefs.mode='variants';saveInventoryPrefs()}go('inventory');toast(count+(variantBatch?' variations imported.':' records imported.'))}}
+$('#nav').onclick=e=>{let x=e.target.closest('[data-view]');if(x){if(x.dataset.view==='scan'&&typeof openBulkScanner==='function')openBulkScanner();else go(x.dataset.view)}};$('#close').onclick=$('#cancel').onclick=()=>$('#dlg').close();$('#addBtn').onclick=()=>productModal();$('#form').onsubmit=e=>{e.preventDefault();try{if($('#save').disabled)return;const again=e.submitter?.id==='saveNext';const fd=new FormData(e.target);submit(fd);$('#dlg').close();if(again){productModal();for(const k of ['brand','category','channel'])e.target.elements[k].value=fd.get(k)}}catch(err){toast(err.message)}};
+document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let p=data.products.find(x=>x.sku===b.dataset.sku);switch(b.dataset.act){case 'view':if(view==='dashboard'&&b.dataset.val==='inventory'){go('inventory','all');itemState='active';render()}else go(b.dataset.val,view==='dashboard'&&b.dataset.val==='alerts'?'all':undefined);break;case 'adjust':if(p)adjust(p);break;case 'edit':if(p)productModal(p);break;case 'delete':if(p&&data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))){toast('Product is used in an order and cannot be removed.');break;}if(p&&p.lots.some(l=>l.qty>0)){toast('Move or issue all box stock before deleting this product.');break;}if(p&&confirm('Delete '+p.sku+'?')){data.products=data.products.filter(x=>x!==p);save();$('#dlg').close();render();toast('Product removed.')}break;case 'clear-demo':if(confirm('Remove sample products only? Your own products will remain.')){let demoSkus=new Set(data.products.filter(p=>p.asin.startsWith('DEMO-')&&!data.orders.some(o=>o.lines.some(l=>l.sku===p.sku))).map(p=>p.sku));data.products=data.products.filter(p=>!demoSkus.has(p.sku));data.moves=data.moves.filter(m=>!demoSkus.has(m.sku));data.demo=false;save();render();toast('Sample products removed.')}break;case 'template':download('stockpilot-template.csv',csv([...fields.map(f=>f[0]==='stockAlert'?'Stock Alert Qty':f[0]),'Main Image URL','Group','Box Number'],[]));break;case 'export':exportInventory();break;case 'export-moves':filterMovements(true);break;case 'backup':download('stockpilot-backup.json',JSON.stringify({...data,stockpilotAccount:selectedAccount},null,2),'application/json');break;case 'restore':$('#backupFile').click();break}});
 $('#content').addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;let pos=e.target.selectionStart;render();$('#search').focus();$('#search').setSelectionRange(pos,pos)}});
 $('#content').addEventListener('change',e=>{
  const input=e.target;
@@ -392,6 +440,7 @@ $('#content').addEventListener('change',e=>{
   refreshInventory(true);
   const s=stats();
   $('#alertCount').textContent=s.out+s.low;
+  if(typeof refreshNotices==='function')refreshNotices();
  }else render();
 });
 $('#file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{cloud.readingFile=true;importText(await uploadRows(f),true,variationUpload)}catch(err){toast(err.message)}finally{variationUpload=false;cloud.readingFile=false;e.target.value=''}};
@@ -400,12 +449,12 @@ $('#backupFile').onchange=async e=>{try{let f=e.target.files[0];if(!f)return;clo
 /* Forecasts and warehouse locations */
 const lotTotal=p=>(p.lots||[]).reduce((sum,l)=>sum+l.qty,0);
 const unassigned=p=>p.stock-lotTotal(p);
-const coverage=p=>Number(p.monthlySales)>0?p.stock/p.monthlySales:null;
+const coverage=p=>Number(p.monthlySales)>0?availableQty(p)/p.monthlySales:null;
 function coverBadge(p){let c=coverage(p);return '<span class="badge '+(c===null?'gray':c<1?'red':c<2?'orange':'green')+'">'+(c===null?(p.monthlySales===0?'No demand':'Not set'):c.toFixed(2)+' mo')+'</span>'}
 function charts(){
- let products=data.products.filter(p=>p.monthlySales!==null).sort((a,b)=>b.monthlySales-a.monthlySales),top=products.slice(0,8),max=Math.max(1,...top.flatMap(p=>[p.stock,p.monthlySales]));
- let groups=[['Under 1 month',products.filter(p=>coverage(p)!==null&&coverage(p)<1).length,'#d75766'],['1–2 months',products.filter(p=>coverage(p)>=1&&coverage(p)<2).length,'#e0a348'],['2+ months',products.filter(p=>coverage(p)>=2).length,'#34a779'],['No sales / not set',data.products.filter(p=>coverage(p)===null).length,'#a5afbe']];
- return '<div class="twocol chart-row"><section class="panel"><div class="panelhead"><div><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18 M8 16v-5 M13 16V5 M18 16V8"/></svg>Stock vs monthly sales</h2><p class="note">Top 8 products by monthly demand</p></div></div><div class="legend"><span><i class="dot" style="background:var(--chart-main)"></i>Available units</span><span><i class="dot" style="background:var(--chart-alt)"></i>Monthly sales</span></div>'+(top.length?top.map(p=>'<div class="chart-item"><div class="chart-name" title="'+esc(p.name)+'">'+esc(p.sku)+'</div><div class="chart-bars"><div class="chart-track"><div style="width:'+p.stock/max*100+'%;background:var(--chart-main)"></div><span>'+fmt(p.stock)+'</span></div><div class="chart-track"><div style="width:'+p.monthlySales/max*100+'%;background:var(--chart-alt)"></div><span>'+fmt(p.monthlySales)+'</span></div></div></div>').join(''):'<p class="empty">Enter monthly sales to see this chart.</p>')+'</section><section class="panel"><div class="panelhead"><div><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3a9 9 0 1 0 11 11H10z M14 2v8h8a9 9 0 0 0-8-8z"/></svg>Inventory coverage</h2><p class="note">Products grouped by months of stock remaining</p></div></div>'+groups.map(([label,n,c])=>'<div class="coverage-row"><div><span>'+label+'</span><strong>'+n+' SKU'+(n!==1?'s':'')+'</strong></div><div class="coverage-track"><div style="width:'+n/Math.max(1,data.products.length)*100+'%;background:'+c+'"></div></div></div>').join('')+'<p class="note">Coverage = available stock ÷ expected monthly sales. Forecast assumes demand remains constant.</p></section></div>'
+ const active=data.products.filter(p=>p.active!==false);let products=active.filter(p=>p.monthlySales!==null).sort((a,b)=>b.monthlySales-a.monthlySales),top=products.slice(0,8),max=Math.max(1,...top.flatMap(p=>[availableQty(p),p.monthlySales]));
+ let groups=[['Under 1 month',products.filter(p=>coverage(p)!==null&&coverage(p)<1).length,'#d75766'],['1–2 months',products.filter(p=>coverage(p)>=1&&coverage(p)<2).length,'#e0a348'],['2+ months',products.filter(p=>coverage(p)>=2).length,'#34a779'],['No sales / not set',active.filter(p=>coverage(p)===null).length,'#a5afbe']];
+ return '<div class="twocol chart-row"><section class="panel"><div class="panelhead"><div><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18 M8 16v-5 M13 16V5 M18 16V8"/></svg>Stock vs monthly sales</h2><p class="note">Top 8 products by monthly demand</p></div></div><div class="legend"><span><i class="dot" style="background:var(--chart-main)"></i>Available units</span><span><i class="dot" style="background:var(--chart-alt)"></i>Monthly sales</span></div>'+(top.length?top.map(p=>'<div class="chart-item"><div class="chart-name" title="'+esc(p.name)+'">'+esc(p.sku)+'</div><div class="chart-bars"><div class="chart-track"><div style="width:'+availableQty(p)/max*100+'%;background:var(--chart-main)"></div><span>'+fmt(availableQty(p))+'</span></div><div class="chart-track"><div style="width:'+p.monthlySales/max*100+'%;background:var(--chart-alt)"></div><span>'+fmt(p.monthlySales)+'</span></div></div></div>').join(''):'<p class="empty">Enter monthly sales to see this chart.</p>')+'</section><section class="panel"><div class="panelhead"><div><h2><svg class="sp-icon" aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3a9 9 0 1 0 11 11H10z M14 2v8h8a9 9 0 0 0-8-8z"/></svg>Inventory coverage</h2><p class="note">Products grouped by months of stock remaining</p></div></div>'+groups.map(([label,n,c])=>'<div class="coverage-row"><div><span>'+label+'</span><strong>'+n+' SKU'+(n!==1?'s':'')+'</strong></div><div class="coverage-track"><div style="width:'+n/Math.max(1,active.length)*100+'%;background:'+c+'"></div></div></div>').join('')+'<p class="note">Coverage = available stock ÷ expected monthly sales. Forecast assumes demand remains constant.</p></section></div>'
 }
 function lotGroups(products=data.products){return products.flatMap(p=>{let groups=new Map();for(let l of p.lots){if(!groups.has(l.number))groups.set(l.number,{p,number:l.number,code:l.lotBarcode,boxes:[]});groups.get(l.number).boxes.push(l)}return [...groups.values()]})}
 function barcodeEntries(products=data.products){return [...products.flatMap(p=>[{code:p.barcode,p,lot:null},...p.lots.map(l=>({code:l.barcode,p,lot:l}))]),...lotGroups(products).map(g=>({code:g.code,p:g.p,lot:null,group:g}))].filter(x=>x.code)}
@@ -424,6 +473,7 @@ function validateAll(ps){
 }
 function locationOptions(p,selected=''){return allLocationOptions(p,selected)}
 function moveStock(p,lotId,type,n,note='',scanCode=''){
+ if(typeof canAction==='function'&&!canAction('stock'))throw Error('Stock access required.');
  if(!Number.isSafeInteger(n)||n<0||(type!=='Set quantity'&&n===0))throw Error('Enter a positive whole quantity (zero allowed for set quantity).');
  let {l,id,qty:current}=stockLocation(p,lotId);
  if(!data.warehouses.some(w=>w.id===id)||(lotId&&!l&&!String(lotId).startsWith('wh:')))throw Error('Select a valid stock location.');
@@ -432,7 +482,8 @@ function moveStock(p,lotId,type,n,note='',scanCode=''){
  let result=type==='Stock in'||type==='Customer return'?current+n:type==='Stock out'?current-n:type==='Set quantity'?n:NaN;
  if(!Number.isSafeInteger(result)||result<0)throw Error('Insufficient units in this location.');
  let old=p.stock,delta=result-current;if(!Number.isSafeInteger(old+delta))throw Error('Invalid stock quantity.');if(l)l.qty=result;p.stock+=delta;p.warehouseStock[id]=(p.warehouseStock[id]||0)+delta;
- log(p,old,type,note,label,scanCode||(l?l.barcode:p.barcode)||'');data.moves.at(-1).warehouseId=id;
+ log(p,old,type,note,label,scanCode||(l?l.barcode:p.barcode)||'');
+ Object.assign(data.moves.at(-1),{moveId:crypto.randomUUID(),warehouseId:id,locationToken:l?l.id:whToken(id),locationBefore:current,locationAfter:result,actor:cloud.actorName||cloud.role||'StockPilot'});
 }
 function lotsPage(){
  let total=data.products.reduce((s,p)=>s+lotTotal(p),0),count=data.products.reduce((s,p)=>s+p.lots.length,0);
@@ -452,15 +503,11 @@ function lotModal(p,l){
  else{let qty=Number(fd.get('qty')),receive=fd.get('source')==='Receive new stock',warehouseId=fd.get('warehouse')||MAIN;if(!data.warehouses.some(w=>w.id===warehouseId)||!Number.isSafeInteger(qty)||qty<0)throw Error('Invalid quantity or warehouse.');if(!receive&&qty>freeAt(target,warehouseId))throw Error('Not enough loose stock in this warehouse.');let old=target.stock,newLot={id:crypto.randomUUID(),number,box,barcode,lotBarcode,qty,warehouseId};target.lots.push(newLot);if(receive){target.stock+=qty;target.warehouseStock[warehouseId]=(target.warehouseStock[warehouseId]||0)+qty;}log(target,old,receive?'Stock in':'Allocate box',qty+' units '+(receive?'received':'allocated'),number+(box?' / '+box:''),barcode)}
  save();render();toast('Box saved. Lot and box labels are ready to print.');});
 }
-function lotAdjust(p,l){modal('Box stock — '+l.number+(l.box?' / '+l.box:''),'<p>'+esc(p.name)+' · <strong>'+l.qty+' units in this box</strong></p><div class="fields" style="margin-top:14px"><label class="field">Movement<select name="type"><option>Stock out</option><option>Customer return</option><option>Stock in</option><option>Allocate existing stock</option><option>Set quantity</option></select></label><label class="field">Quantity<input name="qty" type="number" min="0" step="1" value="1" required></label><label class="field wide">Note<input name="note" placeholder="Order or return reference"></label></div>',fd=>{moveStock(p,l.id,fd.get('type'),Number(fd.get('qty')),fd.get('note'));save();render();toast('Box stock updated.')},'Update box')}
-function scanPage(){return bulkScanPage()}
-let activeScan=null,stream=null,scanTimer=null,cameraToken=0;
-function stopCamera(){cameraToken++;if(scanTimer){clearTimeout(scanTimer);scanTimer=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}let area=$('#cameraArea');if(area)area.hidden=true;const itemArea=$("#itemArea");if(itemArea)itemArea.hidden=true}
+function lotAdjust(p,l){return whAdjustModal(p,l)}
+function scanPage(){return warehouseDraft.focused?whModePage():bulkScanPage()}
+let activeScan=null;
 function findBarcode(code){bulkFindBarcode(code)}
-async function startCamera(onCode=null,report=toast){
- if(!('BarcodeDetector' in window)||!navigator.mediaDevices?.getUserMedia){report('Camera barcode detection is unavailable in this browser. Use a USB scanner or type the barcode.');return;}
- stopCamera();let token=cameraToken;try{let detector=new BarcodeDetector(),s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(token!==cameraToken||(!onCode&&view!=='scan')){s.getTracks().forEach(t=>t.stop());return}stream=s;let video=$(onCode?"#itemVideo":"#scanVideo");$(onCode?"#itemArea":"#cameraArea").hidden=false;video.srcObject=stream;await video.play();async function loop(){if(!stream||token!==cameraToken)return;try{let found=await detector.detect(video);if(token!==cameraToken)return;if(found.length){let code=found[0].rawValue;if(onCode){stopCamera();onCode(code);return}$('#scanCode').value=code;findBarcode(code);return}}catch{}if(token===cameraToken)scanTimer=setTimeout(loop,250)}loop()}catch(e){if(token===cameraToken){stopCamera();report('Camera unavailable or permission denied. Use manual entry or a USB scanner.')}}}
-$('#scanBtn').onclick=()=>{go('scan');$('#scanCode').focus()};
+$('#scanBtn').onclick=()=>{if(typeof enterWarehouseMode==='function')enterWarehouseMode();else{go('scan');$('#scanCode').focus()}};
 document.addEventListener('submit',e=>{if(e.target.id==='scanLookup'){e.preventDefault();findBarcode(new FormData(e.target).get('code'))}if(e.target.id==='scanMovement'){e.preventDefault();if(!activeScan)return;try{let fd=new FormData(e.target),{p,lot,code}=activeScan;moveStock(p,lot?.id||fd.get('lot'),fd.get('type'),Number(fd.get('qty')),fd.get('note'),code);save();toast('Transaction recorded.');render();$('#scanCode').focus();activeScan=null;}catch(err){toast(err.message)}}});
 document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let p=data.products.find(x=>x.sku===b.dataset.sku),l=p?.lots.find(x=>x.id===b.dataset.lot);switch(b.dataset.act){case 'lot-add':lotModal(p);break;case 'lot-edit':if(l)lotModal(p,l);break;case 'lot-move':if(l)lotAdjust(p,l);break;case 'lot-release':if(l&&confirm('Unpack '+l.qty+' units into unassigned stock and remove this box record?')){let old=p.stock,qty=l.qty;p.lots=p.lots.filter(x=>x!==l);log(p,old,'Unpack box',qty+' units moved to unassigned',l.number,l.barcode);save();render();toast('Box unpacked. Total stock unchanged.')}break;case 'print-box':if(l)printWarehouseLabels([boxLabel(p,l)]);break;case 'print-lot':if(l){let g=lotGroups().find(g=>g.p===p&&g.number===l.number);if(g)printWarehouseLabels([lotLabel(g)])}break;case 'print-all':printWarehouseLabels(labelsForAll());break;case 'lots-export':download('stockpilot-lots.csv',csv(['sku','asin','lotNumber','boxNumber','barcode','quantity'],data.products.flatMap(x=>x.lots.map(y=>[x.sku,x.asin,y.number,y.box,y.barcode,y.qty]))));break;case 'camera':startCamera();break;case 'camera-stop':stopCamera();break;case 'scan-fill':$('#scanCode').value=b.dataset.code;findBarcode(b.dataset.code);break}});
 initializeCloud();
@@ -471,13 +518,13 @@ function simpleProductFields(a,p){
 }
 
 function stockRanks(products){
-  const high=products.filter(p=>p.stock>0).sort((a,b)=>b.stock-a.stock).slice(0,4);
-  const low=products.filter(p=>status(p)==='low').sort((a,b)=>a.stock-b.stock).slice(0,4);
+  const high=products.filter(p=>availableQty(p)>0).sort((a,b)=>availableQty(b)-availableQty(a)).slice(0,4);
+  const low=products.filter(p=>status(p)==='low').sort((a,b)=>availableQty(a)-availableQty(b)).slice(0,4);
   const chart=(title,rows,filter,empty)=>`<section class="panel rank-${filter}"><div class="panelhead"><h2>${title}</h2><button class="inv-link" data-ov-status="${filter}">View all</button></div>
     ${rows.map(p=>{
-      const limit=filter==='low'?reorder(p):high[0].stock;
-      return `<div class="ov-location"><div><span>${esc(p.name)} · ${esc(p.sku)}</span><b>${fmt(p.stock)}${filter==='low'?' / '+fmt(limit):''}</b></div>
-      <div class="ov-track"><i style="width:${100*p.stock/limit}%"></i></div></div>`;
+      const limit=filter==='low'?reorder(p):availableQty(high[0]);
+      return `<div class="ov-location"><div><span>${esc(p.name)} · ${esc(p.sku)}</span><b>${fmt(availableQty(p))}${filter==='low'?' / '+fmt(limit):''}</b></div>
+      <div class="ov-track"><i style="width:${100*availableQty(p)/limit}%"></i></div></div>`;
     }).join('')||`<p class="empty">${empty}</p>`}
     <small>${filter==='low'?'Units available / reorder level':'Units available · highest first'}</small></section>`;
   return '<div class="ov-pair">'+chart('Highest stock',high,'all','No positive stock yet.')+chart('Low stock',low,'low','No products below the reorder threshold.')+'</div>';
@@ -490,8 +537,8 @@ function categoryStockSplit(products){
     const label=String(p.category||'').trim()||'Uncategorised';
     const key=label.toLowerCase();
     if(!groups.has(key))groups.set(key,{label,units:0});
-    groups.get(key).units+=p.stock;
-    total+=p.stock;
+    groups.get(key).units+=availableQty(p);
+    total+=availableQty(p);
   }
   return [...groups.values()].sort((a,b)=>b.units-a.units||a.label.localeCompare(b.label))
     .map(g=>({...g,percent:total?100*g.units/total:0}));

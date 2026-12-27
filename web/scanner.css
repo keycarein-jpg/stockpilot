@@ -1,0 +1,31 @@
+.cam-frame:after{content:"";position:absolute;inset:25% 4%;border:2px solid #fff;border-radius:9px;box-shadow:0 0 0 240px #0b182959;pointer-events:none}
+.cam-frame:before{content:"";position:absolute;inset:50% 5% auto;height:2px;background:#66f3cd;box-shadow:0 0 4px #1225;z-index:1;pointer-events:none}
+#scanBill{border-radius:12px;padding:13px;background:var(--bg);border:1px solid var(--line);min-width:0;font-size:.94rem}
+#scanBill p{font-size:.875rem;line-height:1.45;color:var(--muted);margin:4px 0 0}
+.bill-line,.bill-title,.bill-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bill-title{padding-bottom:10px;flex-wrap:wrap}
+.bill-title strong{font-size:1rem;overflow-wrap:anywhere}
+.bill-title strong:last-child{color:var(--action-ink)}
+.bill-lines{max-height:270px;overflow:auto;overscroll-behavior:auto}
+.bill-line{border-top:1px solid var(--line);padding:10px 0;break-inside:avoid}
+.bill-line>div:first-child{min-width:0;flex:1;overflow-wrap:anywhere;line-height:1.4}
+.bill-line>div:nth-child(2){text-align:right;max-width:44%;overflow-wrap:anywhere}
+.bill-line small,.bill-title small,.bill-foot small{display:block;font-size:.815rem;line-height:1.4;color:var(--muted);margin-top:3px}
+#scanBill button{min-height:44px;min-width:44px;padding:8px;flex:none;font-size:.88rem}
+.bill-foot{border-top:1px solid var(--line);padding-top:8px}
+#billPrint{display:none}
+@media(max-width:700px){
+ html[data-focused="true"] main>header,html[data-page="scan"] main #subtitle,html[data-page="scan"] #scanBtn{display:none}
+ #scanBill{padding:10px}
+ .bill-line{gap:7px;font-size:.88rem}
+ .bill-title{gap:4px 8px}
+ .bill-lines{max-height:33vh}
+}
+@media print{
+ body:has(>#billPrint)>*:not(#billPrint){display:none!important}
+ body:has(>#billPrint){display:block!important;overflow:visible!important;padding:0!important;background:white!important;height:auto!important}
+ body>#billPrint{display:block!important;margin:0;padding:0;width:100%}
+ #billPrint *{color:black!important}
+ #billPrint p{margin:8px 0 18px}
+ #billPrint .bill-lines{overflow:visible;max-height:none}
+}

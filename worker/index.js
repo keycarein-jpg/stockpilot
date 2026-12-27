@@ -134,6 +134,116 @@ function opsSummary(before,after){
  }
  return changes.slice(0,12).join(', ')+(changes.length>12?' + '+(changes.length-12)+' more':'')||'Workspace saved';
 }
+// Existing managers keep their original broad access. A department marker
+// distinguishes a manager with zero selected modules from a legacy manager.
+const modules=['products','stock','purchase','sales','contacts','warehouses','expenses','settings','reports'];
+const departments=['general','warehouse','purchases','sales','accounts'];
+function managerScope(member){
+ if(member?.role!=='manager')return null;
+ const tokens=JSON.parse(member.permissions);
+ if(!tokens.some(k=>k.startsWith('dept:')||k.startsWith('module:')))return null;
+ return new Set([...modules.filter(k=>tokens.includes('module:'+k)),...tokens.filter(k=>k==='images')]);
+}
+function orderProjection(data,scope){
+ // Order quantities remain useful for availability. Never return a hidden
+ // order's identifiers, prices, counterparties or notes through this summary.
+ const totals={sales:new Map(),purchase:new Map()},orders=[];
+ for(const order of data.orders||[]){
+  if(scope.has(order.type)&&['purchase','sales'].includes(order.type)){orders.push(order);continue}
+  if(order.cancelled||!Object.hasOwn(totals,order.type))continue;
+  const group=totals[order.type];
+  for(const line of order.lines){
+   const remaining=Math.max(0,line.qty-(line.fulfilled||0));
+   if(remaining)group.set(line.sku,(group.get(line.sku)||0)+remaining);
+  }
+ }
+ const supplyOrders=Object.entries(totals).filter(([,map])=>map.size)
+   .map(([type,map])=>({type,lines:Array.from(map,([sku,qty])=>({sku,qty,fulfilled:0}))}));
+ return {orders,supplyOrders};
+}
+function managerProjection(data,scope){
+ const {orders,supplyOrders}=orderProjection(data,scope);
+ const contacts=scope.has('contacts')?data.contacts:data.contacts
+   .filter(c=>(scope.has('purchase')&&['Supplier','Both'].includes(c.type))||
+              (scope.has('sales')&&['Customer','Both'].includes(c.type)))
+   .map(({id,name,type})=>({id,name,type}));
+ return {data:{...data,orders,contacts,expenses:scope.has('expenses')?data.expenses||[]:[]},supplyOrders};
+}
+// Compare typed, structured values, so client key order doesn't affect access
+// checks. The posted snapshot is never trusted as a description of an action.
+function sameRecord(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameRecord(a[k],b[k]));
+}
+function managerSave(prev,next,scope){
+ const before=prev||{products:[],moves:[],orders:[],contacts:[],transfers:[],expenses:[],warehouses:[{id:'main',name:'Main Warehouse',code:'MAIN',address:''}],demo:false};
+ const projected=managerProjection(before,scope).data;
+ const fail=label=>({error:'Access required for '+label+'. No changes saved.'});
+ const stock=scope.has('stock'),products=scope.has('products');
+ if(!modules.some(k=>k!=='reports'&&scope.has(k)))return fail('editing company records');
+ // Start from server data. A partial client cannot clear hidden records or
+ // introduce an unrecognised collection through a workspace import.
+ const output={...before};
+ const fields={warehouses:'warehouses',expenses:'expenses',contacts:'contacts',appearance:'settings',
+   bins:'stock',holds:'stock',transfers:'stock',moves:'stock',lastUpload:'batch',uploadLog:'batch'};
+ const known=new Set(['products','orders','demo',...Object.keys(fields)]);
+ for(const k of Object.keys(next))if(!known.has(k)&&!sameRecord(next[k],before[k]))return fail('admin settings');
+ if(!!next.demo!==!!before.demo)return fail('sample data');
+ for(const [key,grant] of Object.entries(fields)){
+  const old=projected[key],value=next[key];
+  if(sameRecord(old,value)||((value===undefined||old===undefined)&&Array.isArray(value??old)&&!(value??old).length))continue;
+  if(grant==='batch'?!(stock||products):!scope.has(grant))return fail(grant);
+  if(key==='moves'&&(value.length<old.length||old.some((item,i)=>!sameRecord(item,value[i]))))return fail('editing past movements');
+  if(value===undefined)delete output[key];else output[key]=value;
+ }
+ const items=new Map(next.products.map(p=>[p.sku,p]));
+ if(!products&&!sameRecord(before.products.map(p=>p.sku),next.products.map(p=>p.sku)))return fail('product changes');
+ const catalog=p=>{
+  const {lots,warehouseStock,stock,image,rearImage,otherImages,...fields}=p;
+  return {monthlySales:before.demo?p.units*2:null,barcode:'',costPrice:0,salePrice:0,productTag:'',category:'',color:'',...fields};
+ };
+ const balances=p=>[p.stock,p.warehouseStock,p.lots];
+ const photos=p=>[p?.image||'',p?.rearImage||'',p?.otherImages||[]];
+ const oldItems=new Map(before.products.map(p=>[p.sku,p]));
+ for(const p of next.products){
+  const prior=oldItems.get(p.sku);
+  if(!products&&(!prior||!sameRecord(catalog(prior),catalog(p))))return fail('product changes');
+  if(!stock&&(prior?!sameRecord(balances(prior),balances(p)):p.stock||p.lots.length))return fail('stock changes');
+  if(!(products&&scope.has('images'))&&!sameRecord(photos(prior),photos(p)))return fail('product images');
+ }
+ for(const p of before.products)if(!items.has(p.sku)){
+  if(!products||!stock)return fail('product deletion');
+  if(before.orders.some(o=>o.lines.some(l=>l.sku===p.sku))||before.holds?.some(h=>h.sku===p.sku&&!h.resolved))return fail('deleting products linked to orders or holds');
+ }
+ output.products=next.products;
+ const byId=new Map(before.orders.map(o=>[o.id,o]));
+ const changes=new Map();
+ for(const order of next.orders){
+  if(!order||typeof order.id!=='string'||!order.id||changes.has(order.id)||!['purchase','sales'].includes(order.type)||
+     !scope.has(order.type)||!Array.isArray(order.lines))return fail('orders');
+  const old=byId.get(order.id);
+  if(old&&old.type!==order.type)return fail('order type changes');
+  if(!sameRecord(old,order)&&(!order.lines.length||order.lines.some(l=>!l||!items.has(l.sku)||!Number.isSafeInteger(l.qty)||l.qty<=0||
+     !Number.isSafeInteger(l.fulfilled)||l.fulfilled<0||l.fulfilled>l.qty||
+     (l.returned!==undefined&&(!Number.isSafeInteger(l.returned)||l.returned<0||l.returned>l.fulfilled)))))return fail('invalid order lines');
+  if(!stock){
+   if(old){
+    // Without stock rights an employee may cancel an open order but
+    // cannot reassign, edit or remove previously processed lines.
+    if(!sameRecord(old,order)&&!(order.cancelled===true&&!old.cancelled&&!old.lines.some(l=>l.fulfilled)&&
+      sameRecord({...old,cancelled:true},order)))return fail('stock fulfilment');
+   }else if(order.lines.some(l=>l.fulfilled||l.returned)||order.events?.length)return fail('stock fulfilment');
+  }
+  changes.set(order.id,order);
+ }
+ if(projected.orders.some(o=>!changes.has(o.id)))return fail('order deletion');
+ output.orders=before.orders.map(o=>changes.get(o.id)||o);
+ for(const order of next.orders)if(!byId.has(order.id))output.orders.push(order);
+ return {data:output};
+}
+
 async function operationsApi(req,db,user,id){
  const key=workspaceId(user,id);
  const policy=await db.prepare('SELECT enabled FROM ops_policy WHERE workspace=?').bind(key).first();
@@ -152,48 +262,71 @@ async function operationsApi(req,db,user,id){
   await db.prepare('DELETE FROM ops_queue WHERE workspace=? AND id=?').bind(key,target).run();
   return json({ok:true});
  }
- let payload,verb;
+ let payload,verb,approval;
  if(action==='approve'){
   const row=await db.prepare('SELECT * FROM ops_queue WHERE workspace=? AND id=? AND base=?').bind(key,target,revision).first();
   if(!row)return json({error:'Request expired. Refresh the page.'},409);
-  const member=await db.prepare('SELECT role,companies FROM stockpilot_members WHERE identity=?').bind(row.identity).first();
+  const member=await db.prepare('SELECT id,name,role,companies,permissions FROM stockpilot_members WHERE identity=?').bind(row.identity).first();
   if(member?.role!=='manager'||!JSON.parse(member.companies).includes(id))return json({error:'Manager access changed.'},403);
-  payload=row.payload;verb='Approved '+row.actor;
+  payload=row.payload;verb='Approved '+row.actor;approval={actor:row.identity,member,target};
  }else if(action==='restore'||action==='undo'){
   const row=await db.prepare('SELECT previous,note FROM ops_history WHERE workspace=? AND rev=?').bind(key,target).first();
   if(!row?.previous||(action==='undo'&&(target!==revision||!row.note.startsWith('Bulk'))))return json({error:'Backup unavailable or a later edit exists.'},409);
   payload=row.previous;verb='Restored revision '+(target-1);
  }else return json({error:'Unknown operation'},400);
- return saveWorkspace({text:async()=>JSON.stringify({account:id,revision,data:JSON.parse(payload)})},db,user,id,user,null,verb);
+ return saveWorkspace({text:async()=>JSON.stringify({account:id,revision,data:JSON.parse(payload)})},db,user,id,user,null,verb,approval);
 }
 
-async function saveWorkspace(request,db,user,account,actor,member,operation) {
+async function saveWorkspace(request,db,user,account,actor,member,operation,approval) {
   const text = await request.text();
   if (new TextEncoder().encode(text).length>LIMIT) {
     return json({error:'Workspace record limit reached. Export a backup before continuing.'},413);
   }
   let body;
   try {body=JSON.parse(text)} catch {return json({error:'Invalid record format'},400)}
-  const {revision,data,account:id='shared'}=body||{};
+  const {revision,account:id='shared'}=body||{};
+  let data=body?.data;
   if (id!==account || !Number.isSafeInteger(revision) || revision<0 || !validWorkspace(data)) {
     return json({error:'Invalid workspace or records'},400);
   }
-  const key=workspaceId(user,id),payload=JSON.stringify(data),now=new Date().toISOString();
+  const key=workspaceId(user,id),now=new Date().toISOString();
   const previous=await db.prepare('SELECT payload,revision FROM inventory_workspace WHERE id=?').bind(key).first();
   if((previous?.revision||0)!==revision)return json({error:'Workspace changed. Reload first.',conflict:true},409);
   const prev=previous?JSON.parse(previous.payload):null;
+  const writer=member||approval?.member;
+  const scope=managerScope(writer);
+  if(scope){
+    const requested=approval?managerProjection(data,scope).data:data;
+    const checked=managerSave(prev,requested,scope);
+    if(checked.error)return json({error:checked.error,permission:true},403);
+    data=checked.data;
+    if(!validWorkspace(data))return json({error:'Invalid records'},400);
+  }
+  const payload=JSON.stringify(data);
+  if(new TextEncoder().encode(payload).length>LIMIT)return json({error:'Workspace record limit reached.'},413);
+  // Recheck membership and approval at commit time. A concurrent administrator
+  // edit or rejection must invalidate even a request already in flight.
+  const guardArgs=writer?[approval?.actor||actor,writer.id,writer.companies,writer.permissions]:[];
+  let guard=writer?" AND EXISTS (SELECT 1 FROM stockpilot_members WHERE identity=? AND id=? AND role='manager' AND companies=? AND permissions=?)":'';
+  if(approval){
+    guard+=' AND EXISTS (SELECT 1 FROM ops_queue WHERE workspace=? AND id=? AND base=?)';
+    guardArgs.push(key,approval.target,revision);
+  }else if(member){
+    guard+=' AND NOT EXISTS (SELECT 1 FROM ops_policy WHERE workspace=? AND enabled=1)';
+    guardArgs.push(key);
+  }
   const editor=member?member.name+' ('+member.id.slice(0,8)+')':'Owner';
   const bulk=data.lastUpload?.id&&data.lastUpload.id!==prev?.lastUpload?.id;
   const note=(operation||(bulk?'Bulk upload':'Save'))+' · '+opsSummary(prev,data);
   const protect=member&&(await db.prepare('SELECT enabled FROM ops_policy WHERE workspace=?').bind(key).first())?.enabled;
   if(protect){
-   const queued=await db.prepare('INSERT INTO ops_queue SELECT ?,?,?,?,?,?,?,? WHERE coalesce((SELECT revision FROM inventory_workspace WHERE id=?),0)=?').bind(crypto.randomUUID(),key,revision,editor,actor,now,note,payload,key,revision).run();
+   const queued=await db.prepare('INSERT INTO ops_queue SELECT ?,?,?,?,?,?,?,? WHERE coalesce((SELECT revision FROM inventory_workspace WHERE id=?),0)=? AND EXISTS (SELECT 1 FROM stockpilot_members WHERE identity=? AND id=? AND role=\'manager\' AND companies=? AND permissions=?)').bind(crypto.randomUUID(),key,revision,editor,actor,now,note,payload,key,revision,actor,member.id,member.companies,member.permissions).run();
    if(!queued.meta.changes)return json({error:'Request outdated',conflict:true},409);
    return json({queued:true,revision});
   }
   const result = revision===0
-    ? await db.prepare('INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by,editor,action_note) VALUES (?,1,?,?,?,?,?)').bind(key,payload,now,user,editor,note).run()
-    : await db.prepare('UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=?,editor=?,action_note=? WHERE id=? AND revision=?').bind(payload,now,user,editor,note,key,revision).run();
+    ? await db.prepare('INSERT OR IGNORE INTO inventory_workspace (id,revision,payload,updated_at,updated_by,editor,action_note) SELECT ?,1,?,?,?,?,? WHERE 1'+guard).bind(key,payload,now,user,editor,note,...guardArgs).run()
+    : await db.prepare('UPDATE inventory_workspace SET revision=revision+1,payload=?,updated_at=?,updated_by=?,editor=?,action_note=? WHERE id=? AND revision=?'+guard).bind(payload,now,user,editor,note,key,revision,...guardArgs).run();
   if(!result.meta.changes) return json({error:'Another browser updated stock. Download your local backup before reloading cloud data.',conflict:true},409);
   return json({revision:revision+1,updatedAt:now});
 }
@@ -224,7 +357,11 @@ async function teamApi(request,db,actor,owner){
  const available=await accountList(db,owner);
  if(!['manager','viewer'].includes(v.role)||!Array.isArray(v.companies)||!v.companies.length||!v.companies.every(id=>available.some(a=>a.id===id)))return json({error:'Choose a role and at least one company.'},400);
  const selected=v.permissions??(v.role==='manager'?['images']:[]);
- if(!Array.isArray(selected)||!selected.every(k=>rights.includes(k)))return json({error:'Invalid permissions'},400);
+ const departmentKeys=departments.map(k=>'dept:'+k),moduleKeys=modules.map(k=>'module:'+k);
+ const allowed=v.role==='viewer'?rights.filter(k=>k!=='images'):['images',...departmentKeys,...moduleKeys];
+ if(!Array.isArray(selected)||!selected.every(k=>allowed.includes(k)))return json({error:'Invalid permissions'},400);
+ if(selected.some(k=>k!=='images'&&v.role==='manager')&&selected.filter(k=>departmentKeys.includes(k)).length!==1)return json({error:'Select one department'},400);
+ if(selected.includes('images')&&selected.some(k=>departmentKeys.includes(k))&&!selected.includes('module:products'))return json({error:'Enable product editing for image uploads.'},400);
  const permissions=JSON.stringify([...new Set(selected)]);
  const companies=JSON.stringify([...new Set(v.companies)]);
  if(method==='PUT'){
@@ -253,7 +390,8 @@ export default {async fetch(request,env){
    const member=actor===user?null:await env.DB.prepare('SELECT role,companies,permissions,name,id FROM stockpilot_members WHERE identity=?').bind(actor).first();
    if(actor!==user&&!member)return json({join:true,error:'Invitation required'},403);
    const permissions=member?JSON.parse(member.permissions):rights;
-   if(member&&path==='/api/images'&&request.method==='POST'&&!permissions.includes('images'))return json({error:'Image upload is disabled'},403);
+   const scope=managerScope(member);
+   if(member&&path==='/api/images'&&request.method==='POST'&&(!permissions.includes('images')||(scope&&!scope.has('products'))))return json({error:'Image upload is disabled'},403);
    const role=member?.role||'owner';
    const allowed=member?JSON.parse(member.companies):null;
    const visible=async()=> (await accountList(env.DB,user)).filter(a=>!allowed||allowed.includes(a.id));
@@ -288,8 +426,15 @@ export default {async fetch(request,env){
      if (!accounts.some(a=>a.id===id)) return json({error:'Account not found'},404);
      const row=await env.DB.prepare('SELECT revision,payload,updated_at FROM inventory_workspace WHERE id=?').bind(key).first();
      let data=row?JSON.parse(row.payload):null;
-     if(data&&role==='viewer')data={demo:false,moves:[],products:data.products.map(({sku,name,brand,color,stock,image,productTag,...extra})=>({sku,name,brand:brand||'',color,stock,image,productTag,...Object.fromEntries(rights.filter(k=>k!=='images'&&permissions.includes(k)).map(k=>[k,extra[k]]))}))};
-     return json({account:id,accounts,role,permissions,localSession:!!tokenOf(request),cacheScope:encodeURIComponent(actor),revision:row?.revision||0,
+     let supplyOrders=[];
+     if(data&&role==='viewer'){
+       const listed=new Set(data.products.map(p=>p.sku));
+       supplyOrders=orderProjection(data,new Set()).supplyOrders
+          .map(o=>({...o,lines:o.lines.filter(l=>listed.has(l.sku))})).filter(o=>o.lines.length);
+       data={demo:false,moves:[],products:data.products.map(({sku,name,brand,color,stock,image,productTag,...extra})=>({sku,name,brand:brand||'',color,stock,image,productTag,...Object.fromEntries(rights.filter(k=>k!=='images'&&permissions.includes(k)).map(k=>[k,extra[k]]))}))};
+     }
+     if(data&&scope)({data,supplyOrders}=managerProjection(data,scope));
+     return json({account:id,accounts,role,permissions,supplyOrders,actorName:member?.name||'Owner',localSession:!!tokenOf(request),cacheScope:encodeURIComponent(actor),revision:row?.revision||0,
        data,updatedAt:row?.updated_at||null});
    }
    if (!defaults.some(a=>a.id===id) && !await env.DB.prepare(
