@@ -452,4 +452,72 @@ assert.match(pc.dashboard(),/Customize overview/);
 assert.doesNotMatch(pc.dashboard(),/ovChart|ov-chart-tools/);
 assert.match(pc.movements(),/Stock as on date/);
 console.log('IST closing, missing records, quick edit, multi-field search and compact dashboard passed');
+
+// A standalone receipt is additive. Zero can introduce a product but cannot
+// erase stock, edit an existing product or rewrite an earlier movement.
+{
+  const created = await fetch('/api/accounts', {
+    method:'POST', headers:{'X-StockPilot':'1'}, body:JSON.stringify({name:'Zero receipt test'})
+  });
+  assert.equal(created.status,201);
+  const {account:{id}} = await created.json();
+  const page = await openCompany(id);
+  const {app,snapshot,saved,submit} = page;
+  const plan = (rows,ref='') => app.planReceipt(rows,'main',ref);
+  const revision = () => vm.runInContext('cloud.revision',app);
+  await page.importCSV('SKU,Stock,Name\nOLD-A,9,First item\nOLD-B,4,Second item');
+  await saved();
+  const initial = snapshot();
+  for(const invalid of ['', ' ', '-1', '0.5', '2.5']){
+    assert.throws(()=>plan('SKU,Qty\nOLD-A,'+invalid));
+  }
+  assert.throws(()=>plan('SKU,Qty\nUNKNOWN,0'),/name/i);
+  assert.throws(()=>plan('SKU,Qty\nOLD-A,0\nOLD-A,1'),/repeated/i);
+  const first = plan([
+    'SKU,Product name,Qty,Color,Product Tag Code,Group,Box Number,Main Image URL',
+    'OLD-A,,0,,Ignored,4,0008,https://example.com/ignored.png',
+    'NEW-A,Empty item,0,Blue,T1,2,0010,https://example.com/new.png',
+    'OLD-B,,5,,,,,'
+  ].join('\n'),'MIXED');
+  assert.equal(first.items.find(i=>i.sku==='NEW-A').qty,0);
+  app.postReceipt(first);
+  await saved();
+  const mixed = snapshot();
+  assert.deepEqual(mixed.products.find(p=>p.sku==='OLD-A'),initial.products.find(p=>p.sku==='OLD-A'));
+  assert.equal(mixed.products.find(p=>p.sku==='OLD-B').stock,9);
+  const empty = mixed.products.find(p=>p.sku==='NEW-A');
+  assert.equal(empty.stock,0);
+  assert.equal(empty.warehouseStock.main,0);
+  assert.ok(empty.barcode);
+  assert.deepEqual([empty.color,empty.productTag,empty.variantFamily,empty.boxNumber,empty.image],
+    ['Blue','T1','Group 2','0010','https://example.com/new.png']);
+  assert.deepEqual(mixed.moves.slice(0,initial.moves.length),initial.moves);
+  assert.deepEqual(mixed.moves.slice(initial.moves.length).map(m=>[m.sku,m.delta,m.receiptRef]),[['OLD-B',5,'MIXED']]);
+
+  const beforeSkip = revision();
+  assert.equal(app.postReceipt(plan('SKU,Qty\nOLD-A,0\nNEW-A,0','UNUSED')),null);
+  await saved();
+  assert.equal(revision(),beforeSkip);
+  assert.deepEqual(snapshot(),mixed);
+  app.postReceipt(plan('SKU,Product name,Qty\nNEW-B,No units,0\nNEW-C,Another item,0','UNUSED'));
+  await saved();
+  const persisted = (await openCompany(id)).snapshot();
+  assert.deepEqual(persisted.moves,mixed.moves);
+  for(const sku of ['NEW-A','NEW-B','NEW-C'])assert.equal(persisted.products.find(p=>p.sku===sku).stock,0);
+  app.postReceipt(plan('SKU,Qty\nNEW-B,3','UNUSED'));
+  await saved();
+  assert.deepEqual(snapshot().moves.filter(m=>m.sku==='NEW-B').map(m=>[m.type,m.delta]),[['Opening stock',3]]);
+
+  app.contactModal();
+  submit({name:'Test supplier',type:'Supplier',phone:'',email:'',address:'',gstin:''});
+  await saved();
+  app.orderModal('purchase');
+  submit({contact:snapshot().contacts[0].id,warehouse:'main',date:'2026-12-23',
+    item_1:'OLD-A',qty_1:'2',price_1:'10',reference:'',notes:''});
+  await saved();
+  const beforePO = snapshot();
+  assert.throws(()=>app.postReceipt({...plan('SKU,Qty\nOLD-A,0'),poId:beforePO.orders[0].id}));
+  assert.deepEqual(snapshot(),beforePO);
+  console.log('Zero-quantity catalog rows, mixed receipts, stock history and purchase safeguards passed');
+}
 sqlite.close();

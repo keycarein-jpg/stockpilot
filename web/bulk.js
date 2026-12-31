@@ -120,7 +120,8 @@ document.addEventListener('click',e=>{let b=e.target.closest('[data-bulk]');if(!
 document.addEventListener('input',e=>{let t=e.target;if(t.id==='catalogSearch'){bulk.catalogQuery=t.value;renderCatalog()}if(t.id==='bulkRef')bulk.reference=t.value;if(t.id==='bulkParty')bulk.party=t.value;if(t.id==='bulkNote')bulk.note=t.value;if(t.dataset?.bulkQty){clearWarehouseReads();let r=bulk.rows.find(x=>x.id===Number(t.dataset.bulkQty));if(r){r.qty=t.value;updateBulkSummary()}}});
 document.addEventListener('change',e=>{let t=e.target;if(t.dataset?.pick){if(t.checked)bulk.selected.add(t.dataset.pick);else bulk.selected.delete(t.dataset.pick);renderCatalog()}if(t.dataset?.bulkLocation){clearWarehouseReads();let r=bulk.rows.find(x=>x.id===Number(t.dataset.bulkLocation));if(r){r.lot=t.value;delete r.missingLocation;r.code='';let p=bulkProduct(r.sku),l=p.lots.find(l=>l.id===r.lot);r.code=l?.barcode||p.barcode;updateBulk()}}});
 
-// Receipts add units. The separate inventory importer still accepts absolute counts.
+// A standalone receipt can create an empty SKU. A zero on an existing
+// product never sets a balance or edits its catalogue fields.
 function planReceipt(text,warehouse,reference){
   if(!data.warehouses.some(w=>w.id===warehouse))throw Error('Select a warehouse.');
   const rows=parseCSV(text), head=(rows[0]||[]).map(norm);
@@ -137,12 +138,13 @@ function planReceipt(text,warehouse,reference){
     const [sku,name,amount,brand,color,code,category,asin,productTag,alertRaw,photo,group,boxInput]=columns.map(j=>(row[j]||'').trim());
     if(!sku||seen.has(sku))throw Error('Row '+(i+1)+': missing or repeated SKU '+sku);
     seen.add(sku);
-    const imageInput=mainPhotoURL(photo,sku);
-    const alertInput=alertRaw||'',stockAlert=alertInput?parseStockAlert(alertInput):known.get(sku)?.stockAlert??null;
     const p=known.get(sku),qty=Number(amount),before=p?.stock??0;
     if(!p&&!name)throw Error('Enter a product name for '+sku);
-    if(!/^\d+$/.test(amount)||!Number.isSafeInteger(before+qty)||qty<1)throw Error('Enter a positive whole quantity for '+sku);
+    if(!/^\d+$/.test(amount)||!Number.isSafeInteger(before+qty))throw Error('Enter zero or a positive whole quantity for '+sku);
     if(p&&code&&code!==p.barcode)throw Error('Barcode mismatch for '+sku);
+    if(p&&qty===0)return {sku,name:p.name,qty,before,product:null,skipped:true,stockAlert:p.stockAlert,productTag:p.productTag};
+    const imageInput=mainPhotoURL(photo,sku);
+    const alertInput=alertRaw||'',stockAlert=alertInput?parseStockAlert(alertInput):p?.stockAlert??null;
     let product=null;
     if(!p){
       if(code&&used.has(code))throw Error('Duplicate barcode for '+sku);
@@ -153,17 +155,30 @@ function planReceipt(text,warehouse,reference){
   });
   return {items,warehouse,ref,account:selectedAccount};
 }
+function checkReceiptQuantities(items,order){
+  for(const {sku,qty} of items){
+    if(!Number.isSafeInteger(qty)||qty<0)throw Error('Enter zero or a positive whole quantity for '+sku);
+    if(order&&qty===0)throw Error('Enter a positive whole quantity for '+sku+' on an order.');
+  }
+}
 function postReceipt(plan,supplier=null){
   const {items,warehouse,ref,account,poId=''}=plan;
   if(account!==selectedAccount)throw Error('Company changed. Review again.');
+  checkReceiptQuantities(items,poId);
   receiptCheck(data,items,warehouse,poId,ref,supplier);
-  if(!poId)confirmStandalone(data,items,warehouse);
-  const batchId='IN-'+crypto.randomUUID().slice(0,8).toUpperCase();
+  const received=items.filter(i=>i.qty>0);
+  if(!received.length&&!items.some(i=>i.product))return null;
+  if(!poId&&received.length)confirmStandalone(data,received,warehouse);
+  const batchId=received.length?'IN-'+crypto.randomUUID().slice(0,8).toUpperCase():null;
   businessTransaction(d=>{
     const known=new Map(d.products.map(p=>[p.sku,p]));
-    markUpload(d,'Receipt '+warehouse+' '+poId+' '+ref,items.map(i=>[i.sku,i.qty]).sort());
+    // Adding or removing zero rows must not bypass duplicate receipt checks.
+    if(received.length)markUpload(d,'Receipt '+warehouse+' '+poId+' '+ref,received.map(i=>[i.sku,i.qty]).sort());
+    else markUpload(d,'Create',items.filter(i=>i.product).map(i=>[i.sku,0]).sort());
+    const movements=[];
     const priorStock=new Set(d.moves.filter(m=>m.delta||movementSource(m)==='Opening Stock').map(m=>m.sku));
     for(const line of items){
+      if(line.qty===0&&!line.product)continue;
       if(line.product||line.boxInput||line.groupInput||line.alertInput||line.tagInput)whRequire('products');
       if(line.imageInput)whRequire('images');
       let p=known.get(line.sku);
@@ -174,13 +189,15 @@ function postReceipt(plan,supplier=null){
       if(line.imageInput)p.image=line.imageInput;
       if(line.alertInput)p.stockAlert=line.stockAlert;
       if(line.tagInput)p.productTag=line.tagInput;
+      if(line.qty===0)continue;
       moveStock(p,whToken(warehouse),'Stock in',line.qty,(supplier?supplier.name+' · ':'')+(line.product?'New product':'Bulk receipt')+(ref?' · '+ref:''));
       const move=d.moves.at(-1);
       if(!line.before&&!priorStock.has(p.sku))move.type='Opening stock';
       if(p.boxNumber)move.lot=[move.lot,p.boxNumber].filter(Boolean).join(' / ');
       Object.assign(move,{batchId,receiptRef:ref,before:line.before,contactId:supplier?.id||null});
+      movements.push(move);
     }
-    recordReceipt(d,poId,ref,d.moves.slice(-items.length));
+    if(movements.length)recordReceipt(d,poId,ref,movements);
   });
   return batchId;
 }
@@ -194,6 +211,7 @@ function receiveProducts(mode=''){
   function prepare(raw,dest,ref){
     if(mode&&!selection())throw Error('Choose a customer or supplier.');
     const plan=planReceipt(raw,dest,selling()?'':ref);
+    checkReceiptQuantities(plan.items,selling()||$('#receiptPO')?.value);
     if(!selling()){
       plan.poId=$('#receiptPO')?.value||'';
       receiptCheck(data,plan.items,dest,plan.poId,plan.ref,selection()?.c);
@@ -213,7 +231,7 @@ function receiveProducts(mode=''){
       <div id="itemArea" hidden><video id="itemVideo" muted autoplay playsinline></video><button type="button" class="secondary" id="itemStop">Stop camera</button></div>
       <div id="itemResult" role="status"></div>
     </div>
-    <p>Scan or paste SKU and quantity. Each positive quantity adds to existing stock.</p>
+    <p>Positive quantities add stock. On a standalone receipt, Qty 0 creates a new SKU with zero stock or skips an existing SKU.</p>
     <details class="wh-details"><summary>Spreadsheet fields and opening stock</summary><p>Paste Excel rows or upload CSV. First stock uploads appear under Opening Stock. Later receipts add stock. Box Number is a reference. Use Boxes & lots to allocate units. Use the same Group number for related SKUs (1 or Group 1). Blank keeps the existing listing. New products need a name. Product Tag Code is optional. A new code replaces the existing tag on receipt. Leave blank to keep it. Customer orders use existing SKUs and deduct stock when shipped. Use a direct, public HTTPS link for Main Image URL. Leave blank to keep the current image. Stock Alert Qty is optional. Blank keeps the current limit. Auto resets it. For existing items, you can paste just SKU and Qty.</p></details>
     <div class="fields"><label class="field">Warehouse<select name="dest">${warehouseOptions()}</select></label>
     <label class="field">Reference (optional)<input name="receipt" placeholder="Supplier / invoice number"></label></div>
@@ -230,17 +248,26 @@ function receiveProducts(mode=''){
           $('#dlg').addEventListener('close',()=>fillSale(plan,buyer,fd.get('receipt')),{once:true});
           return;
         }
-        const id=postReceipt(plan,selection()?.c);go('movements');toast('Stock received · '+id);
+        const id=postReceipt(plan,selection()?.c);
+        if(id){go('movements');toast('Stock received · '+id)}
+        else{go('inventory');toast('New products created with zero stock.')}
       }catch(e){reviewed=null;save.disabled=true;review.innerHTML='<p class="red">'+esc(e.message)+'</p>';throw e}
     },'Confirm receipt');
   const form=$('#form'),review=$('#receiptReview'),save=$('#save'),file=$('#receiptFile');
   let reviewed=null;
   function preview(){
     save.disabled=true;reviewed=null;
+    save.textContent=selling()?'Review sales order':'Confirm receipt';
     try{
       const {items,warehouse,poId}=prepare(form.elements.receiptRows.value,form.elements.dest.value,form.elements.receipt.value);
+      const skipped=items.filter(i=>i.skipped).length;
+      if(skipped===items.length){
+        review.textContent='All SKUs already exist and have Qty 0 in this sheet. No changes to confirm.';
+        return;
+      }
+      if(items.every(i=>i.qty===0))save.textContent='Create products';
       reviewed=JSON.stringify(items.map(i=>[i.sku,i.before,!!i.product,i.qty,i.productTag,i.stockAlert,i.imageInput,i.groupInput,i.boxInput]));
-      review.innerHTML=selling()?'<h3>Sales order · '+items.length+' SKUs</h3><p>Review prices next. Stock changes on shipment.</p><div class="tablewrap"><table><tr><th>Product</th><th>Qty</th></tr>'+items.map(i=>'<tr><td>'+esc(i.sku+' · '+i.name)+'</td><td>'+i.qty+'</td></tr>').join('')+'</table></div>':'<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product).length+' existing · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">'+(poId?'Linked to '+esc(poId):'Standalone receipt')+' · '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>Image</th><th>SKU / Product</th><th>Product Tag Code</th><th>Group</th><th>Box Number</th><th>Stock Alert Qty</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+(i.imageInput?'<img referrerpolicy="no-referrer" class="product-photo" loading="lazy" src="'+esc(i.imageInput)+'" alt="Main image">':'—')+'</td><td>'+esc(i.sku)+(i.product?' · New':'')+'<small>'+esc(i.name)+'</small></td><td>'+esc(i.productTag||'—')+'</td><td>' +esc(i.groupInput||'—')+'</td><td>'+esc(i.boxInput||'—')+'</td><td>'+(i.stockAlert??'Auto')+'</td><td>'+i.before+'</td><td class="green">+'+i.qty+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
+      review.innerHTML=selling()?'<h3>Sales order · '+items.length+' SKUs</h3><p>Review prices next. Stock changes on shipment.</p><div class="tablewrap"><table><tr><th>Product</th><th>Qty</th></tr>'+items.map(i=>'<tr><td>'+esc(i.sku+' · '+i.name)+'</td><td>'+i.qty+'</td></tr>').join('')+'</table></div>':'<h3>'+items.filter(i=>i.product).length+' new · '+items.filter(i=>!i.product&&!i.skipped).length+' existing'+(skipped?' · '+skipped+' skipped':'')+' · +'+fmt(items.reduce((n,i)=>n+i.qty,0))+' units</h3><p class="note">'+(poId?'Linked to '+esc(poId):'Standalone receipt')+' · '+esc(whName(warehouse))+' · Totals across all warehouses</p><div class="tablewrap" style="max-height:240px"><table><thead><tr><th>Image</th><th>SKU / Product</th><th>Product Tag Code</th><th>Group</th><th>Box Number</th><th>Stock Alert Qty</th><th>Before</th><th>In</th><th>After</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+(i.imageInput?'<img referrerpolicy="no-referrer" class="product-photo" loading="lazy" src="'+esc(i.imageInput)+'" alt="Main image">':'—')+'</td><td>'+esc(i.sku)+(i.skipped?' · Skipped':i.product?(i.qty?' · New':' · New, zero stock'):'')+'<small>'+esc(i.name)+'</small></td><td>'+esc(i.productTag||'—')+'</td><td>' +esc(i.groupInput||'—')+'</td><td>'+esc(i.boxInput||'—')+'</td><td>'+(i.stockAlert??'Auto')+'</td><td>'+i.before+'</td><td>'+(i.qty?'<span class="green">+'+i.qty+'</span>':'0')+'</td><td><strong>'+(i.before+i.qty)+'</strong></td></tr>').join('')+'</tbody></table></div>';
       save.disabled=false;
     }catch(e){review.innerHTML='<p class="red">'+esc(e.message)+'</p>'}
   }
