@@ -100,7 +100,9 @@ function paintWorkspace(s){
  $('#deskCompany').textContent=companyName();
  paintPins();paintBottom();refreshNotices(s);
  if(['sales','purchase'].includes(view))orderTools();
- if(view==='dashboard'){
+ document.getElementById('sp-navigation')?.remove();
+ if(typeof spDesignSetup==='function')spDesignSetup();
+ if(view==='dashboard'&&!document.querySelector('#content .sp-board')){
   const department=cloud.department;
   const labels={warehouse:'Warehouse',purchases:'Purchasing',sales:'Sales',accounts:'Accounts'};
   $('#heading').textContent=labels[department]?labels[department]+' overview':'Business overview';

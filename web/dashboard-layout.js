@@ -103,9 +103,8 @@ function placeOverviewSections(root,sections,order){
  if(!stockTitle)flow.append(stockHead);
  root.replaceChildren(flow);
 }
-function setupOverviewLayout(){
- const root=document.querySelector('.ov-wrap'),button=document.getElementById('ovArrange');
- if(!root||!button)return;
+function setupOverviewLayout(root=document.querySelector('.ov-wrap'),button=document.getElementById('ovArrange')){
+ if(!root)return;
  const sections=overviewSections(root);
  const saved=deskRead('overview-order',[]);
  const all=overviewOrder(sections.map(s=>s.id),saved);
@@ -113,10 +112,10 @@ function setupOverviewLayout(){
  const ids=visible.map(s=>s.id);
  const order=overviewOrder(ids,all);
  if(order.some((id,i)=>id!==ids[i]))placeOverviewSections(root,sections,order);
- button.onclick=()=>editOverviewOrder(visible,order,all);
+ if(button)button.onclick=()=>editOverviewOrder(visible,order,all);
 }
 
-function editOverviewOrder(sections,initial,stored){
+function editOverviewOrder(sections,initial,stored,saveOrder=null){
  const dialog=document.createElement('dialog');
  const labels=new Map(sections.map(section=>[section.id,section.label]));
  const natural=sections.map(section=>section.id);
@@ -252,7 +251,7 @@ function editOverviewOrder(sections,initial,stored){
   }
   if(action==='save'){
    const value=reset&&draft.every((id,i)=>id===natural[i])?[]:mergeOverviewOrder(reset?natural:stored,draft);
-   if(!deskSave('overview-order',value)){
+   if(!(saveOrder?saveOrder(value):deskSave('overview-order',value))){
     info.textContent='Cannot save the order. Allow storage in this browser and try again.';return;
    }
    dialog.close();render();toast('Dashboard order saved');return;

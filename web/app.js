@@ -58,10 +58,11 @@ function render(){
  applyAppearance(data.appearance);
  if(cloud.role==='viewer')return viewerPage();
  if(typeof canPage==='function'&&!canPage(view))view='dashboard';
+ if(typeof spPrepareDashboard==='function')spPrepareDashboard();
  document.documentElement.dataset.page=view;
  $('#sectionName').textContent=view==='expenses'?'FINANCE':view==='settings'?'SETTINGS':'INVENTORY';
  $('#appearanceLink').setAttribute('aria-current',view==='settings'?'page':'false');
- let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,operations:()=>operationsPage(),monitor:()=>monitorPage(),barcodes:()=>barcodeStudio(),scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])();if(view==='dashboard')applyOverview();if(view==='operations')setupOperations();if(view==='monitor')setupMonitor();if(view==='barcodes')setupLabels();if(view==='reports'&&cloud.role==='owner')setupWeekly();if(view==='settings'&&cloud.role==='owner'){document.querySelector('#content').insertAdjacentHTML('afterbegin','<section class="panel" id="teamPanel"></section>');teamSettings()}
+ let s=stats();$('#heading').textContent=titles[view][0];$('#subtitle').textContent=titles[view][1];$('#crumb').textContent=view==='settings'?'APPEARANCE':view.toUpperCase();$('#alertCount').textContent=s.out+s.low;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#demo').innerHTML=data.demo?'<div class="demo"><span>Sample workspace — all products and metrics are illustrative. Import your own data to start.</span><button data-act="clear-demo">Remove demo data</button></div>':'';$('#content').innerHTML=({dashboard:typeof spDashboard==='function'?spDashboard:dashboard,expenses:expensePage,settings:appearancePage,inventory,alerts:inventory,lots:lotsPage,operations:()=>operationsPage(),monitor:()=>monitorPage(),barcodes:()=>barcodeStudio(),scan:scanPage,movements,reports,contacts:contactPage,purchase:()=>orderPage('purchase'),sales:()=>orderPage('sales'),warehouses:warehousePage,transfers:transferPage,integrations:integrationPage}[view])();if(view==='dashboard')applyOverview();if(view==='operations')setupOperations();if(view==='monitor')setupMonitor();if(view==='barcodes')setupLabels();if(view==='reports'&&cloud.role==='owner')setupWeekly();if(view==='settings'&&cloud.role==='owner'){document.querySelector('#content').insertAdjacentHTML('afterbegin','<section class="panel" id="teamPanel"></section>');teamSettings()}
  if(typeof paintWorkspace==='function'&&document.createElement)paintWorkspace(s);
 }
 function stat(label,val,sub,cls='',icon='▤'){return '<div class="stat"><div class="top">'+label+'<span class="symbol">'+icon+'</span></div><strong class="'+cls+'">'+val+'</strong><small>'+sub+'</small></div>'}
@@ -125,8 +126,7 @@ function paintStockPanel(panel,raw){
  panel.style.setProperty('--stock-bg',color);
  panel.style.setProperty('--stock-fg',color?buttonText(color):'');
 }
-function applyOverview(){
- const root=$('.ov-wrap');
+function applyOverview(root=$('.ov-wrap')){
  if(!root?.querySelectorAll)return;
  const sizes=overviewSizes();
  overviewPanels.forEach(([,selector],i)=>{
